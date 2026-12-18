@@ -107,3 +107,22 @@ async def test_withdrawal_deletes_the_resume(server):
         sid = (await h.get(f"/api/interviews/{iv['id']}")).json()["sessions"][0]["id"]
         rev = (await h.get(f"/api/sessions/{sid}/review")).json()
     assert rev["session"]["resume_profile"] is None and not rev["session"]["tailored"]
+
+
+def test_skill_fragments_are_refused():
+    prof = rz.verify_profile({"skills": ["Docker", "D", "Go", "Rust"]}, RESUME)
+    assert prof["skills"] == ["Docker"]
+
+
+async def test_a_short_model_profile_is_topped_up_from_the_resume():
+    class OneProject(FakeLLM):
+        async def json(self, task, *a, **k):
+            return {"projects": [{"name": "Payment Reconciliation Service", "quote": "Built a payment reconciliation service in Python and PostgreSQL"}]}
+    prof = await rz.build_profile(OneProject(), RESUME)
+    assert prof["projects"][0]["name"] == "Payment Reconciliation Service" and len(prof["projects"]) == 4
+
+
+def test_a_rewrite_must_name_the_project_not_just_share_a_generic_word():
+    proj = {"name": "migrate the ledger", "summary": "Led a team of 4 engineers to migrate the ledger to Kafka", "tech": ["kafka"]}
+    assert not rz.valid_tailored("Tell me about a time you led others through a change. What was hard?", proj)
+    assert rz.valid_tailored("When you moved the ledger onto Kafka, what was hardest about bringing the team along?", proj)

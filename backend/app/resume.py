@@ -130,7 +130,8 @@ def verify_profile(p: dict, text: str) -> dict:
     p = p if isinstance(p, dict) else {}
     projects = [x for x in (p.get("projects") or []) if isinstance(x, dict) and ok(str(x.get("quote") or ""))][:6]
     claims = [x for x in (p.get("claims") or []) if isinstance(x, dict) and ok(str(x.get("quote") or ""))][:8]
-    skills = [s for s in (p.get("skills") or []) if isinstance(s, str) and s.lower() in text.lower()][:12]
+    skills = [s for s in (p.get("skills") or []) if isinstance(s, str) and len(s.strip()) >= 2
+              and re.search(rf"(?<![\w]){re.escape(s.strip())}(?![\w])", text, re.I)][:12]
     dropped = len(p.get("projects") or []) - len(projects) + len(p.get("claims") or []) - len(claims)
     return {"headline": str(p.get("headline") or "")[:160], "skills": skills, "projects": projects,
             "experience": [x for x in (p.get("experience") or []) if isinstance(x, dict)][:6], "claims": claims,
@@ -143,6 +144,12 @@ async def build_profile(llm: LLM, text: str) -> dict:
                              hint={"resume": text}, timeout=120, attempts=2)
         prof = verify_profile({**raw, "method": "model"}, text)
         if prof["projects"]:
+            # A model can stop early; the resume's other achievement lines are added so each question can get its own project.
+            for h in heuristic_profile(text)["projects"]:
+                if len(prof["projects"]) >= 6:
+                    break
+                if all(quote_support(h["quote"], x["quote"]) < 0.6 and quote_support(x["quote"], h["quote"]) < 0.6 for x in prof["projects"]):
+                    prof["projects"].append(h)
             return {**prof, "model": llm.name}
     except (LLMError, TimeoutError):
         pass
@@ -193,8 +200,11 @@ def valid_tailored(q: str, project: dict) -> bool:
         return False
     if re.search(r"\b(great|impressive|excellent|criteria|rubric|score|assess)", q, re.I):
         return False
-    anchor = _words(" ".join([project.get("name", ""), project.get("summary", "")])) - {"built", "developed", "designed", "using"}
-    return len(_words(q) & anchor) >= 1
+    # The question must name something specific to this project: a word from its name or its technology, not "led" or "team".
+    generic = {"built", "developed", "designed", "using", "led", "team", "worked", "project", "system", "service", "app", "application",
+               "migrate", "migration", "improve", "reduce", "reduced", "create", "made", "work", "time", "change", "engineers"}
+    anchor = _words(" ".join([project.get("name", ""), " ".join(project.get("tech") or [])])) - generic
+    return bool(anchor) and len(_words(q) & anchor) >= 1
 
 
 async def tailor(llm: LLM, plan: list[dict], criteria: list[dict], profile: dict, lang: str) -> dict[str, dict]:
