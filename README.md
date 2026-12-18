@@ -50,6 +50,22 @@ by Timbre when the interview opened. Decisions are undone if the candidate keeps
 pause mid-answer never splits it into two turns. The assessment is time-boxed: if the model is slow or down, the turn
 runs on the plan's own words, and evaluations simply wait. Every model output is coerced to a strict shape first.
 
+## From resume to scorecard
+
+1. **Resume in.** The candidate uploads a PDF, Word file or text, or pastes it (the recruiter chooses off, optional or
+   required). Evon extracts projects, skills and specific claims, and **every item must quote the resume**: anything not
+   found in it is dropped and counted. Contact details, age, photo and similar are ignored.
+2. **Interview tailored.** Each planned question is anchored on the candidate's own project that best fits its
+   competency, spread across projects ("Your resume says you reduced invoice API p95 latency from 900 ms to 120 ms...").
+   The competency, rubric and difficulty never change; a rewrite that praises, hints at the rubric, asks two things or
+   loses the anchor is refused and a fixed template is used. The candidate sees what was understood before consenting.
+3. **Resume checked against answers.** Team size and ownership from the resume join the claim graph. If an answer
+   about the same work disagrees, Maya asks once, neutrally, which is right. Resume metrics are never used this way.
+4. **Scored on what was said, never on the resume.** For each criterion the review shows the rubric with the level
+   reached, why, what would have scored higher, verified quotes you can play, the exact questions asked (tailored
+   wording included), and the three independent scores. The recommendation is a fixed rule over those scores, written
+   out in words, and the scorecard prints.
+
 ## Run locally
 
 ```bash

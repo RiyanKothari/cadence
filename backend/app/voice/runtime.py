@@ -153,7 +153,12 @@ class LiveSession:
             self.human_requested = sess.human_requested_at is not None
             self.name = sess.candidate_name or ""
             self.consented = sess.consent_at is not None
-            self.st = dict(sess.agent_state or {}) or initial_state(iv.plan, iv.criteria)
+            saved = dict(sess.agent_state or {})
+            # Resume tailoring and resume claims may be stored before the interview starts: merge, never replace.
+            self.st = saved if "order" in saved else {**initial_state(iv.plan, iv.criteria), **saved}
+            tailored = self.st.get("tailored") or {}
+            if tailored:
+                self.interview["plan"] = [{**p, "question": tailored[p["id"]]["question"]} if p["id"] in tailored else p for p in iv.plan]
             self.elapsed = float(sess.elapsed_s or 0.0)
             self.flags = list(sess.integrity_flags or [])
             self.status = sess.status

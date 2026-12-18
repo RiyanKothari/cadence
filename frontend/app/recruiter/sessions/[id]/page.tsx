@@ -5,6 +5,7 @@ import Nav from "@/components/Nav";
 import Gate from "@/components/Gate";
 import ClaimMap from "@/components/ClaimMap";
 import Tape, { Pin, Seg, TapeKey } from "@/components/Tape";
+import Scorecard, { ResumePanel } from "@/components/Scorecard";
 import { API, adminKey, api, fmtTime } from "@/lib/api";
 
 const ACT: Record<string, string> = {
@@ -91,6 +92,7 @@ export default function Review() {
                   <span className="kpi">{res.overall ?? "–"}<small>/ 4</small></span>
                 </div>
                 <div className="small muted" style={{ marginTop: 8 }}>confidence <b>{res.confidence}</b> · {res.samples} independent evaluations</div>
+                <button className="btn sm no-print" style={{ marginTop: 12 }} onClick={() => window.print()}>Print or save the scorecard</button>
               </div>
             )}
           </div>
@@ -99,6 +101,8 @@ export default function Review() {
           {s.accommodation && <div className="notice">The candidate asked for extra time (longer pauses, 25% more time). Pace is not part of the evaluation.</div>}
           {s.status === "withdrawn" && <div className="notice">The candidate withdrew consent. Their recording, transcript and evaluation were deleted, as the consent they gave promised.</div>}
           {!res && s.status !== "withdrawn" && <div className="notice">{ev?.status === "failed" ? "Evaluation failed; it will be retried automatically." : "Evaluating… every score is being checked against the candidate's own words."}</div>}
+
+          {s.resume_profile && <ResumePanel p={s.resume_profile} tailored={s.tailored} plan={d.interview.plan} criteria={d.interview.criteria} />}
 
           {d.turns.length > 0 && (() => {
             const segs: Seg[] = d.turns.filter((t: any) => t.duration_s > 0).map((t: any) => ({ who: t.role === "ai" ? "ai" : "candidate", start: t.started_s, dur: t.duration_s, id: t.id, cut: t.interrupted }));
@@ -120,36 +124,16 @@ export default function Review() {
           {res && (
             <>
               {res.summary && <p style={{ fontSize: 18, color: "var(--ink)", margin: 0, maxWidth: "80ch" }}>{res.summary}</p>}
+              {res.reason?.length > 0 && (
+                <section className="card">
+                  <h2>How the recommendation was reached</h2>
+                  <ol style={{ margin: "10px 0 0", paddingLeft: 20, display: "grid", gap: 6 }}>{res.reason.map((r: string, i: number) => <li key={i}>{r}</li>)}</ol>
+                  <p className="small dim" style={{ margin: "10px 0 0" }}>The recommendation is a fixed rule over the scores below, not the model&apos;s opinion. You make the decision.</p>
+                </section>
+              )}
               {res.concerns?.length > 0 && <div className="notice warn">{res.concerns.map((c: string, i: number) => <div key={i}>{c}</div>)}</div>}
 
-              <div className="grid g2">
-                {res.criteria.map((c: any) => (
-                  <div key={c.criterion_id} className="card">
-                    <div className="row between">
-                      <div className="row"><h3>{c.name}</h3>{c.must_have && <span className="pill warn">must-have</span>}</div>
-                      <span className="kpi" style={{ fontSize: 24 }}>{c.score ?? "–"}<small>/ 4</small></span>
-                    </div>
-                    <div className="bar" style={{ margin: "10px 0" }}><i style={{ width: `${((c.score || 0) / 4) * 100}%` }} /></div>
-                    <div className="row small" style={{ gap: 8 }}>
-                      <span className={`pill ${c.confidence === "high" ? "good" : c.confidence === "low" ? "bad" : "warn"}`}>{c.confidence} confidence</span>
-                      {c.status !== "scored" && <span className="pill">{c.status.replace("_", " ")}</span>}
-                      <span className="dim">weight {c.weight}</span>
-                    </div>
-                    <p className="small" style={{ marginBottom: 4 }}>{c.rationale}</p>
-                    {c.evidence.map((e: any, i: number) => (
-                      <div key={i} className="quote">
-                        “{e.quote}”
-                        <div className="meta">
-                          <button className="btn sm" onClick={() => audio.play(e.turn_id)}><Play on={audio.playing === e.turn_id} />{audio.playing === e.turn_id ? "Playing" : "Hear it"}</button>
-                          <button className="btn ghost sm" onClick={() => jump(e.turn_id)}>at {fmtTime(e.start_s)} in the transcript</button>
-                          <span className="pill good">verified quote</span>
-                          {e.confirmed && <span className="pill live">confirmed by the candidate</span>}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
+              <Scorecard res={res} criteria={d.interview.criteria} audio={audio} jump={jump} />
 
               <div className="card stack">
                 <div className="row between"><h3>Claim map</h3><span className="small dim">green ring: confirmed on read-back · amber: corrected · red: conflict raised in the interview</span></div>

@@ -6,7 +6,7 @@ import datetime as dt
 import secrets
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -17,17 +17,19 @@ from . import db, models
 from .agent.plan import build_plan, normalize_criteria, suggest_criteria
 from .config import get_settings
 from .deps import get_deps
-from .evaluation.evaluator import recommend
+from .evaluation.evaluator import explain, recommend
+from . import resume as rz
 from .evaluation.fairness import swap_test
 from .jobs import kick_evaluation, sweeper, warm_fillers
 from .providers.audio import pcm_to_wav
 from .quality import pct, session_quality, summarize
 from .voice.runtime import LiveSession
 
-CONSENT_VERSION = "2026-12-b"
+CONSENT_VERSION = "2026-12-c"
 CONSENT_TEXT = [
     "You are about to speak with Maya, an AI interviewer. You are not speaking with a person.",
     "Your voice will be recorded and turned into text. Both are used only to evaluate you for this role.",
+    "If you added a resume, it is used only to choose which of your projects the questions are about. Your scores come from what you say, not from the resume.",
     "The AI does not make the hiring decision: a member of the hiring team reviews the conversation and decides.",
     "You can stop at any time. You can ask Maya to repeat or rephrase a question.",
     "Afterwards you can see what was recorded about you, and withdraw your consent: that deletes your recording and transcript.",
@@ -91,6 +93,7 @@ class InterviewIn(BaseModel):
     duration_min: int = Field(default=15, ge=5, le=45)
     criteria: list[CriterionIn] = []
     role_facts: str = Field(default="", max_length=6000)
+    resume_mode: str = Field(default="optional", pattern="^(off|optional|required)$")
 
 
 class SuggestIn(BaseModel):
@@ -100,7 +103,7 @@ class SuggestIn(BaseModel):
 
 def iv_out(iv: models.Interview, n_sessions: int | None = None) -> dict:
     return {"id": iv.id, "slug": iv.slug, "title": iv.title, "job_description": iv.job_description, "language": iv.language,
-            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "created_at": iv.created_at.isoformat(),
+            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "created_at": iv.created_at.isoformat(),
             "candidates": n_sessions}
 
 
@@ -117,7 +120,7 @@ async def api_create_interview(body: InterviewIn):
         raise HTTPException(400, "language must be en-IN or hi-IN")
     plan = await build_plan(llm, body.title, body.job_description, body.language, body.duration_min, crit)
     iv = models.Interview(slug=secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")[:8], title=body.title, job_description=body.job_description,
-                          language=body.language, duration_min=body.duration_min, criteria=crit, plan=plan, role_facts=body.role_facts)
+                          language=body.language, duration_min=body.duration_min, criteria=crit, plan=plan, role_facts=body.role_facts, resume_mode=body.resume_mode)
     async with db.session() as s:
         s.add(iv)
         await s.commit()
@@ -127,6 +130,7 @@ async def api_create_interview(body: InterviewIn):
 class PlanPatch(BaseModel):
     questions: dict[str, str] = {}     # plan item id -> question text
     role_facts: str | None = Field(default=None, max_length=6000)
+    resume_mode: str | None = Field(default=None, pattern="^(off|optional|required)$")
 
 
 @app.patch("/api/interviews/{iid}", dependencies=[Depends(admin)])
@@ -138,6 +142,8 @@ async def api_patch_interview(iid: str, body: PlanPatch):
         iv.plan = [{**p, "question": body.questions.get(p["id"], p["question"])[:400]} for p in iv.plan]
         if body.role_facts is not None:
             iv.role_facts = body.role_facts
+        if body.resume_mode is not None:
+            iv.resume_mode = body.resume_mode
         await s.commit()
         return iv_out(iv)
 
@@ -186,7 +192,9 @@ async def api_review(sid: str):
                 "created_at": sess.created_at.isoformat(), "consent_at": sess.consent_at.isoformat() if sess.consent_at else None,
                 "consent_version": sess.consent_text_version, "accommodation": bool(sess.accommodation),
                 "human_requested_at": sess.human_requested_at.isoformat() if sess.human_requested_at else None,
-                "candidate_questions": (sess.agent_state or {}).get("candidate_questions", [])}
+                "candidate_questions": (sess.agent_state or {}).get("candidate_questions", []),
+                "resume_profile": sess.resume_profile or None, "resume_status": sess.resume_status or "",
+                "tailored": (sess.agent_state or {}).get("tailored", {})}
         interview = {"id": iv.id, "title": iv.title, "criteria": iv.criteria, "plan": iv.plan, "language": iv.language, "duration_min": iv.duration_min}
         evaluation = {"status": ev.status, "result": ev.result, "decision": ev.decision, "note": ev.decision_note,
                       "candidate_message": ev.candidate_message, "share_feedback": ev.share_feedback,
@@ -244,7 +252,8 @@ async def api_whatif(sid: str, body: WhatIfIn):
              "must_have": bool(over.get(r["criterion_id"], {}).get("must_have", r["must_have"]))} for r in ev.result["criteria"]]
     rows = [r for r in rows if r["weight"] > 0]
     rec, overall, conf, notes = recommend(rows, ev.result.get("candidate_words", 0), list(sess.integrity_flags or []))
-    return {"recommendation": rec, "overall": overall, "confidence": conf, "notes": notes, "flipped": rec != ev.result["recommendation"],
+    return {"recommendation": rec, "overall": overall, "confidence": conf, "notes": notes, "reason": explain(rec, overall, rows, notes),
+            "flipped": rec != ev.result["recommendation"],
             "was": ev.result["recommendation"]}
 
 
@@ -328,7 +337,7 @@ async def api_join_info(slug: str):
         iv = (await s.execute(select(models.Interview).where(models.Interview.slug == slug))).scalar_one_or_none()
     if not iv:
         raise HTTPException(404, "interview not found")
-    return {"title": iv.title, "duration_min": iv.duration_min, "language": iv.language}
+    return {"title": iv.title, "duration_min": iv.duration_min, "language": iv.language, "resume_mode": iv.resume_mode or "optional"}
 
 
 @app.post("/api/join/{slug}")
@@ -355,7 +364,73 @@ async def api_session_public(token: str):
             "remaining_s": max(0, round(iv.duration_min * 60 - sess.elapsed_s)),
             # Candidates want to know what is being measured. Names and descriptions only: never weights or anchors.
             "assessed_on": [{"name": c["name"], "description": c.get("description", "")} for c in iv.criteria],
-            "accommodation": bool(sess.accommodation), "human_requested": sess.human_requested_at is not None}
+            "accommodation": bool(sess.accommodation), "human_requested": sess.human_requested_at is not None,
+            "resume_mode": iv.resume_mode or "optional", "resume_status": sess.resume_status or "",
+            "resume_summary": _resume_summary(sess)}
+
+
+def _resume_summary(sess: models.Session) -> dict | None:
+    p = sess.resume_profile or {}
+    if not p:
+        return None
+    t = (sess.agent_state or {}).get("tailored", {})
+    return {"headline": p.get("headline", ""), "projects": [x.get("name", "") for x in p.get("projects", [])][:6],
+            "skills": p.get("skills", [])[:10], "tailored_topics": len(t)}
+
+
+_resume_jobs: set[asyncio.Task] = set()
+
+
+async def _process_resume(sid: str) -> None:
+    """Read the resume into a quoted profile, then tailor this candidate's questions. Never blocks the interview."""
+    async with db.session() as s:
+        sess = (await s.execute(select(models.Session).where(models.Session.id == sid).options(selectinload(models.Session.interview)))).scalar_one()
+        text, iv = sess.resume_text, sess.interview
+        plan, criteria, lang = iv.plan, iv.criteria, iv.language
+    llm = get_deps().llm
+    try:
+        profile = await rz.build_profile(llm, text)
+        tailored = await rz.tailor(llm, plan, criteria, profile, lang) if profile.get("projects") else {}
+        status = "ready"
+    except Exception:
+        profile, tailored, status = {}, {}, "failed"
+    async with db.session() as s:
+        sess = await s.get(models.Session, sid)
+        if sess.status not in ("created", "consented"):
+            sess.resume_profile = profile          # the interview already began: keep the profile for the review only
+        else:
+            st = dict(sess.agent_state or {})
+            st["tailored"] = tailored
+            st["claims"] = [c for c in st.get("claims", []) if c.get("turn_id") != "resume"] + rz.resume_claims(profile)
+            sess.agent_state, sess.resume_profile = st, profile
+        sess.resume_status = status
+        await s.commit()
+
+
+@app.post("/api/s/{token}/resume")
+async def api_resume(token: str, file: UploadFile | None = File(default=None), text: str = Form(default="")):
+    """The candidate's resume, as a file or pasted text. Read before the interview so every question can be about them."""
+    try:
+        if file is not None:
+            raw = await file.read(rz.MAX_BYTES + 1)
+            body = rz.extract_text(file.filename or "", raw)
+        else:
+            body = rz.extract_text("pasted.txt", text.encode("utf-8"))
+    except rz.ResumeError as e:
+        raise HTTPException(400, str(e))
+    async with db.session() as s:
+        sess = (await s.execute(select(models.Session).where(models.Session.token == token))).scalar_one_or_none()
+        if not sess:
+            raise HTTPException(404)
+        if sess.status not in ("created", "consented"):
+            raise HTTPException(409, "The interview has already started.")
+        sess.resume_text, sess.resume_status = body, "reading"
+        sid = sess.id
+        await s.commit()
+    t = asyncio.create_task(_process_resume(sid))
+    _resume_jobs.add(t)
+    t.add_done_callback(_resume_jobs.discard)
+    return {"ok": True, "words": len(body.split())}
 
 
 class PrefsIn(BaseModel):
@@ -467,6 +542,7 @@ async def api_withdraw(token: str):
         sess.status, sess.end_reason = "withdrawn", "consent_withdrawn"
         sess.agent_state = {"withdrawn_at": dt.datetime.now(dt.timezone.utc).isoformat()}
         sess.integrity_flags = []
+        sess.resume_text, sess.resume_profile = "", {}
         await s.commit()
     return {"ok": True}
 

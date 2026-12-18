@@ -12,6 +12,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
   const [title, setTitle] = useState("");
   const [jd, setJd] = useState("");
   const [facts, setFacts] = useState("");
+  const [resumeMode, setResumeMode] = useState("optional");
   const [lang, setLang] = useState("en-IN");
   const [dur, setDur] = useState(12);
   const [crit, setCrit] = useState<Crit[]>([]);
@@ -27,7 +28,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
   async function create() {
     setBusy("create");
     try {
-      const iv = await api("/api/interviews", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd, language: lang, duration_min: dur, criteria: crit, role_facts: facts }) });
+      const iv = await api("/api/interviews", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd, language: lang, duration_min: dur, criteria: crit, role_facts: facts, resume_mode: resumeMode }) });
       onDone(iv.id);
     } catch { setErr("Could not create the interview."); setBusy(""); }
   }
@@ -44,6 +45,15 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
         </div>
       </div>
       <div><label>Job description (optional, used to suggest criteria and questions)</label><textarea value={jd} onChange={(e) => setJd(e.target.value)} /></div>
+      <div>
+        <label htmlFor="resume-mode">Candidate resumes</label>
+        <select id="resume-mode" value={resumeMode} onChange={(e) => setResumeMode(e.target.value)} style={{ maxWidth: 420 }}>
+          <option value="optional">Ask for a resume and tailor questions to it (optional for the candidate)</option>
+          <option value="required">Require a resume and tailor questions to it</option>
+          <option value="off">Don&apos;t ask for a resume; same wording for everyone</option>
+        </select>
+        <div className="hint">Tailoring changes only the example each question is about. The criteria, rubric and difficulty stay the same for every candidate.</div>
+      </div>
       <div><label>Role facts Maya may share (optional, one per line)</label>
         <textarea value={facts} onChange={(e) => setFacts(e.target.value)} placeholder={"The role is hybrid, three days a week in the Bengaluru office.\nShortlisted candidates have one live technical round within a week."} />
         <div className="hint">At the end, candidates can ask about the role. Maya answers only with these lines, word for word; anything else (and pay, unless you list it) is passed to you rather than guessed.</div></div>

@@ -48,9 +48,26 @@ def clean(raw: list, turn_id: str, seq: int, topic_id: str) -> list[dict]:
     return out[:6]
 
 
+GENERIC = {"team", "engineers", "engineer", "people", "members", "member", "developers", "managed", "managing", "built", "with", "that",
+           "this", "from", "into", "were", "was", "worked", "work", "project", "about", "alone", "myself", "whole", "everything", "nobody", "else"}
+
+
+def _work_words(c: dict) -> set[str]:
+    return {w for w in re.findall(r"[a-z][a-z0-9+#]{3,}", f"{c.get('project', '')} {c.get('quote', '')}".lower()) if w not in GENERIC}
+
+
+def same_work(resume_claim: dict, spoken: dict) -> bool:
+    """A resume line and an answer are compared only if they are visibly about the same piece of work."""
+    return bool(_work_words(resume_claim) & _work_words(spoken))
+
+
 def conflicts(a: dict, b: dict) -> bool:
     if a["key"] != b["key"]:
         return False
+    if (a.get("source") == "resume") != (b.get("source") == "resume"):
+        r, o = (a, b) if a.get("source") == "resume" else (b, a)
+        if not same_work(r, o):
+            return False                   # the candidate is talking about different work than that resume line
     pa, pb = _norm_project(a["project"]), _norm_project(b["project"])
     if pa and pb and pa != pb and not (pa in pb or pb in pa):
         return False                       # different projects may differ legitimately

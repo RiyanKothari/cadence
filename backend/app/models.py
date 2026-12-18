@@ -32,6 +32,7 @@ class Interview(Base):
     # What Maya may tell a candidate who asks about the role. She answers only from this, word for word, and
     # passes every other question to the hiring team rather than guess.
     role_facts: Mapped[str] = mapped_column(Text, default="")
+    resume_mode: Mapped[str] = mapped_column(String(10), default="optional")   # off | optional | required
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     sessions: Mapped[list["Session"]] = relationship(back_populates="interview")
 
@@ -57,6 +58,9 @@ class Session(Base):
     integrity_flags: Mapped[list] = mapped_column(JSON, default=list)
     human_requested_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     accommodation: Mapped[bool] = mapped_column(Boolean, default=False)  # longer pauses, more time, never cut off
+    resume_text: Mapped[str] = mapped_column(Text, default="")
+    resume_profile: Mapped[dict] = mapped_column(JSON, default=dict)      # what was understood from it, every item quoted
+    resume_status: Mapped[str] = mapped_column(String(12), default="")    # "" | reading | ready | failed
     interview: Mapped[Interview] = relationship(back_populates="sessions")
     turns: Mapped[list["Turn"]] = relationship(back_populates="session", order_by="Turn.seq")
     evaluation: Mapped["Evaluation | None"] = relationship(back_populates="session", uselist=False)

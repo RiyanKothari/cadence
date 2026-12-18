@@ -39,6 +39,7 @@ T = {
         "resume": "Sorry, we got cut off for a moment. Where we were:",
         "readback": "Just to check I heard you right: {x}?",
         "contradiction": "Help me square two things. Earlier you mentioned {a}, and just now {b}. Which is closer?",
+        "contradiction_resume": "Help me square two things. Your resume says: {a}. Just now you mentioned {b}. Which is closer?",
         "wrap": "That's all my questions, thank you. This was really helpful. The hiring team will review our conversation and get back to you. You can close this window now.",
         "wrap_time": "We're at time, so I'll stop here. Thank you, this was really helpful. The hiring team will review our conversation and get back to you. You can close this window now.",
         "wrap_stop": "Of course, we can stop here. Thank you for your time. The hiring team will review what we covered and get back to you.",
@@ -71,6 +72,7 @@ T = {
         "resume": "माफ़ कीजिए, कनेक्शन कुछ पल के लिए टूट गया था। हम यहाँ थे:",
         "readback": "बस पक्का कर लूँ कि मैंने सही सुना: {x}?",
         "contradiction": "दो बातें मिलाने में मदद कीजिए। पहले आपने {a} कहा, और अभी {b}। कौन सी बात ज़्यादा सही है?",
+        "contradiction_resume": "दो बातें मिलाने में मदद कीजिए। आपके रिज़्यूमे में {a} लिखा है, और अभी आपने {b} कहा। कौन सी बात ज़्यादा सही है?",
         "wrap": "मेरे सवाल पूरे हुए, धन्यवाद। यह बहुत उपयोगी रहा। हायरिंग टीम बातचीत देखकर आपसे संपर्क करेगी। अब आप यह विंडो बंद कर सकते हैं।",
         "wrap_time": "हमारा समय पूरा हो गया, तो यहीं रुकते हैं। धन्यवाद, यह बहुत उपयोगी रहा। हायरिंग टीम आपसे संपर्क करेगी। अब आप यह विंडो बंद कर सकते हैं।",
         "wrap_stop": "ज़रूर, हम यहीं रुकते हैं। आपके समय के लिए धन्यवाद। हायरिंग टीम आपसे संपर्क करेगी।",
@@ -143,7 +145,8 @@ def render(d, *, lang: str, name: str = "", minutes: int = 15, seq: int = 0, sim
         line = _clean_line(a.get("readback", ""), 200)
         return [line if line.endswith("?") else t["readback"].format(x=second_person(d.claim))]
     if d.act == "contradiction":
-        return [t["contradiction"].format(a=d.gaps[0] if d.gaps else "one thing", b=d.gaps[1] if len(d.gaps) > 1 else "another")]
+        key = "contradiction_resume" if a.get("resume") else "contradiction"
+        return [t[key].format(a=d.gaps[0] if d.gaps else "one thing", b=d.gaps[1] if len(d.gaps) > 1 else "another")]
     if d.act == "clarify":
         return [t["clarify"], simple or q]
     if d.act == "redirect":

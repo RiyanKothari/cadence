@@ -139,3 +139,11 @@ table.kv td:first-child { color: var(--ink3); width: 42%; padding-right: 14px; }
 .page-head p { margin: 8px 0 0; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Printing the scorecard: the record, without the controls. */
+@media print {
+  .shell, .no-print, nav, button, .btn, footer { display: none !important; }
+  body { background: #fff; font-size: 12px; }
+  .card, .panel { box-shadow: none; break-inside: avoid; border-color: #ccc; }
+  a { text-decoration: none; }
+}

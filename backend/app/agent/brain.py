@@ -318,8 +318,10 @@ class Brain:
             st["contradiction_open"] = len(st["contradictions"]) - 1
             e, n = contra["earlier"], contra["now"]
             q = cur["question"] if cur else st.get("last_question", "")
+            from_resume = e.get("turn_id") == "resume"
             return Directive("contradiction", q, topic, gaps=[_short(e), _short(n)], claim=f"{e.get('value')} / {n.get('value')}",
-                             answer=d.answer, assessment=a, flags=d.flags, reason=f"claims conflict on {contra['key'].replace('_', ' ')}; asking once, neutrally")
+                             answer=d.answer, assessment={**a, "resume": from_resume}, flags=d.flags,
+                             reason=f"{'resume and answer' if from_resume else 'claims'} conflict on {contra['key'].replace('_', ' ')}; asking once, neutrally")
         rb = cg.readback_candidate(new, st, topic)
         if rb and remaining - WRAP_S > 150:
             st.setdefault("readback_topics", []).append(topic)

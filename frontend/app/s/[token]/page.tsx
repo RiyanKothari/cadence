@@ -72,6 +72,12 @@ export default function Room() {
   }, [token]);
 
   useEffect(() => {
+    if (s?.resume_status !== "reading" || (stage !== "consent" && stage !== "check")) return;
+    const t = setTimeout(() => api(`/api/s/${token}`).then((d) => setS((x: any) => ({ ...x, resume_status: d.resume_status, resume_summary: d.resume_summary }))).catch(() => {}), 1500);
+    return () => clearTimeout(t);
+  }, [s, stage]);
+
+  useEffect(() => {
     if (stage !== "check") return;
     micCheck(setMic).then((f) => (stopCheck.current = f)).catch(() => setMicErr("Microphone blocked. Allow microphone access in your browser's address bar, then reload."));
     return () => stopCheck.current?.();
@@ -121,6 +127,15 @@ export default function Room() {
           {s.consent.text.map((t: string, i: number) => <li key={i} style={{ paddingLeft: 4 }}>{t}</li>)}
         </ol>
 
+        {s.resume_status === "reading" && <div className="notice" style={{ marginTop: 22 }} role="status">Maya is reading your resume. This takes a few seconds; you can keep reading.</div>}
+        {s.resume_status === "failed" && <div className="notice warn" style={{ marginTop: 22 }}>Your resume couldn&apos;t be read, so Maya will ask general questions. Nothing else changes.</div>}
+        {s.resume_summary?.projects?.length > 0 && (
+          <section className="panel" style={{ padding: "18px 20px", marginTop: 22 }}>
+            <h3>From your resume</h3>
+            <p className="small" style={{ margin: "6px 0 10px" }}>Maya will ask about your own work, for example:</p>
+            <ul style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 4 }}>{s.resume_summary.projects.slice(0, 4).map((p: string, i: number) => <li key={i}>{p}</li>)}</ul>
+          </section>
+        )}
         {s.assessed_on?.length > 0 && (
           <section className="panel" style={{ padding: "18px 20px", marginTop: 26 }}>
             <h3>What Maya will ask about</h3>

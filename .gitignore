@@ -7,3 +7,5 @@ node_modules/
 .cache/
 *.log
 .pytest_cache/
+*.db-shm
+*.db-wal

@@ -32,7 +32,8 @@ def assess_user(asked: str, answer: str, probes: int, hints: list[str] | None = 
 EVAL_SYSTEM = """You are an evaluator for hiring managers. You judge ONLY what the candidate said in the transcript, against the given criteria and anchors.
 You are blind to name, voice, accent, gender, age, background and writing style: never infer or mention them.
 Return JSON:
-{"criteria":[{"criterion_id": "...", "score": 1-4 or null, "rationale": "1-2 sentences about the content of the answers",
+{"criteria":[{"criterion_id": "...", "score": 1-4 or null, "rationale": "1-2 sentences about the content of the answers, naming the anchor level it meets",
+              "missing": "one sentence: what the answers would have needed for the next anchor level up (empty if 4)",
               "evidence":[{"turn_id": "...", "quote": "exact words copied from that candidate turn"}]}],
  "summary": "3 sentences max, content only", "concerns": ["only substantive, job-related concerns"]}
 Scoring rules:

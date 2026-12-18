@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import Brand from "@/components/Brand";
+import ResumeStep from "@/components/ResumeStep";
 
 export default function Join() {
   const { slug } = useParams<{ slug: string }>();
@@ -12,6 +13,7 @@ export default function Join() {
   const [err, setErr] = useState("");
   const [saved, setSaved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);   // joined, now offering the resume step
 
   useEffect(() => {
     api(`/api/join/${slug}`).then(setInfo).catch(() => setErr("This interview link is not valid."));
@@ -23,7 +25,8 @@ export default function Join() {
     try {
       const { token } = await api(`/api/join/${slug}`, { method: "POST", body: JSON.stringify({ name }) });
       localStorage.setItem(`cadence:join:${slug}`, token);
-      router.push(`/s/${token}`);
+      if ((info?.resume_mode || "optional") === "off") router.push(`/s/${token}`);
+      else { setPending(token); setBusy(false); }
     } catch {
       setErr("Could not start. Please try again.");
       setBusy(false);
@@ -36,7 +39,8 @@ export default function Join() {
       <div style={{ height: 28 }} />
       {!info && !err && <p className="dim">Loading the interview…</p>}
       {err && !info && (<><h1 style={{ fontSize: 34 }}>This interview link isn&apos;t working.</h1><p style={{ marginTop: 12 }}>Please use the exact link from your invitation, or ask the person who sent it for a new one.</p></>)}
-      {info && (
+      {pending && <ResumeStep token={pending} required={info?.resume_mode === "required"} onDone={() => router.push(`/s/${pending}`)} />}
+      {info && !pending && (
         <div className="stack fade-in">
           <h1 style={{ fontSize: 40 }}>{info.title}</h1>
           <p>

@@ -115,7 +115,7 @@ def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: 
     skipped_crit = {p["criterion_id"] for p in plan if p["id"] in set(state.get("skipped", []))}
     out, dropped_total, unsupported = [], 0, 0
     for c in interview.criteria:
-        per_sample = []
+        per_sample, missing_by_sample = [], []
         for s in samples:
             item = _find(s if isinstance(s, list) else [], c)
             if not item:
@@ -127,6 +127,7 @@ def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: 
             if sc is not None and sc >= 2 and not ev:
                 sc, unsupported = None, unsupported + 1
             per_sample.append((sc, ev, (item.get("rationale") or "")[:400]))
+            missing_by_sample.append(str(item.get("missing") or "")[:300] if sc is not None else "")
         scores = [s for s, _, _ in per_sample if s is not None]
         row = {"criterion_id": c["id"], "name": c["name"], "weight": c["weight"], "must_have": c["must_have"],
                "score": None, "confidence": "low", "rationale": "", "evidence": [], "status": "insufficient"}
@@ -146,7 +147,9 @@ def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: 
                             evidence.append(e)
             conf = "high" if spread == 0 and evidence and len(scores) == len(samples) else "medium" if spread <= 1 and evidence else "low"
             rat = next((r for s, _, r in per_sample if s is not None and abs(s - med) <= 1 and r), "")
-            row.update(score=sc, confidence=conf, rationale=rat, evidence=evidence, status="scored", spread=spread)
+            row.update(score=sc, confidence=conf, rationale=rat, evidence=evidence, status="scored", spread=spread,
+                       missing=next((m for (s, _, _), m in zip(per_sample, missing_by_sample) if s is not None and abs(s - med) <= 1 and m), ""),
+                       samples=[s for s, _, _ in per_sample])
         else:
             row["rationale"] = "Not enough evidence in what was said to judge this criterion."
             if unsupported:
@@ -154,6 +157,23 @@ def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: 
                 row["rationale"] = "The model proposed a score but could not support it with the candidate's own words, so it was discarded."
         out.append(row)
     return out, {"quotes_dropped": dropped_total, "scores_discarded_unsupported": unsupported}
+
+
+def attach_questions(rows: list[dict], turns: list, plan: list, state: dict) -> None:
+    """For each criterion: exactly what Maya asked about it (tailored wording included) and why each follow-up was asked."""
+    crit_of = {p["id"]: p["criterion_id"] for p in plan}
+    tailored = state.get("tailored", {})
+    for r in rows:
+        asked = []
+        for t in turns:
+            if t.role == "ai" and crit_of.get(getattr(t, "topic_id", "")) == r["criterion_id"] and getattr(t, "act", "") in ("open", "next", "probe", "clarify", "readback", "contradiction", "skip_audio"):
+                text = (t.spoken_text if t.interrupted else t.text) or ""
+                if text:
+                    asked.append({"seq": t.seq, "act": t.act, "text": text[-400:]})
+        r["asked"] = asked[:6]
+        tp = next((tailored[p["id"]] for p in plan if p["criterion_id"] == r["criterion_id"] and p["id"] in tailored), None)
+        if tp:
+            r["tailored_from"] = {"anchor": tp.get("anchor", ""), "resume_line": tp.get("resume_line", "")}
 
 
 def mark_confirmed(rows: list[dict], state: dict) -> None:
@@ -189,6 +209,25 @@ def recommend(rows: list[dict], cand_words: int, flags: list[str]) -> tuple[str,
     return rec, overall, conf, notes
 
 
+def explain(rec: str, overall: float | None, rows: list[dict], notes: list[str]) -> list[str]:
+    """The recommendation rule, in words a hiring manager can repeat: which bar was met or missed, by which criterion."""
+    must = [r for r in rows if r["must_have"]]
+    lines = []
+    if overall is None:
+        return notes or ["Not enough evidence to recommend either way."]
+    lines.append(f"Weighted average {overall:.2f} out of 4 (each score times its weight, divided by the total weight of scored criteria).")
+    if must:
+        lines.append("Must-haves: " + ", ".join(f"{r['name']} {r['score'] if r['score'] is not None else 'no evidence'}" for r in must) + ".")
+    if rec == "advance":
+        lines.append("Advance needs a weighted average of 3.0 or more and every must-have at 3 or more. Both are met.")
+    elif rec == "reject":
+        why = "the weighted average is below 2.0" if overall < 2.0 else "a must-have scored 1"
+        lines.append(f"Do not advance: {why}.")
+    else:
+        lines.append("Neither the advance bar (average 3.0+, every must-have 3+) nor the reject bar (average below 2.0, or a must-have at 1) is clearly met, so a person should look.")
+    return lines + notes
+
+
 def redact_name(text: str, name: str) -> str:
     """The evaluator is blind to who the candidate is: their own name is removed from what they said."""
     for part in {p for p in re.split(r"\s+", name or "") if len(p) >= 3}:
@@ -201,14 +240,17 @@ async def load(session_id: str):
         sess = (await s.execute(select(models.Session).where(models.Session.id == session_id)
                                 .options(selectinload(models.Session.turns), selectinload(models.Session.interview)))).scalar_one()
         turns = [SimpleNamespace(id=t.id, seq=t.seq, role=t.role, text=t.text, spoken_text=t.spoken_text, interrupted=t.interrupted,
-                                 started_s=t.started_s, assessment=t.assessment or {}) for t in sess.turns]
+                                 started_s=t.started_s, assessment=t.assessment or {}, topic_id=t.topic_id or "", act=t.act or "",
+                                 duration_s=t.duration_s or 0.0) for t in sess.turns]
         return sess.interview, turns, dict(sess.agent_state or {}), list(sess.integrity_flags or []), sess.candidate_name
 
 
 async def score(llm: LLM, interview, turns: list, state: dict, flags: list, k: int = 3, name: str = "") -> dict:
     turns = [SimpleNamespace(**{**vars(t), "text": redact_name(t.text, name) if t.role == "candidate" else t.text}) for t in turns]
     transcript, cand_by_id = _transcript(turns)
-    cands = [{"id": t.id, "text": t.text} for t in turns if t.role == "candidate"]
+    topic_crit = {p["id"]: p["criterion_id"] for p in interview.plan}
+    cands = [{"id": t.id, "text": t.text, "criterion_id": topic_crit.get(getattr(t, "topic_id", ""), "")} for t in turns
+             if t.role == "candidate" and t.id in cand_by_id]
     cand_words = sum(len(t["text"].split()) for t in cands)
     samples: list[list[dict]] = []
     summary, model_concerns = "", []
@@ -225,11 +267,12 @@ async def score(llm: LLM, interview, turns: list, state: dict, flags: list, k: i
     rows, qa = combine(interview, samples or [[]], cand_by_id, state, interview.plan)
     mark_confirmed(rows, state)
     rec, overall, conf, notes = recommend(rows, cand_words, flags)
+    attach_questions(rows, turns, interview.plan, state)
     concerns: list[str] = list(notes) + model_concerns
     if flags:
         concerns.append("Integrity: the candidate tried to give the interviewer instructions or ask for a score. It was ignored and never affected scoring.")
     return {
-        "version": VERSION, "recommendation": rec, "overall": overall, "confidence": conf, "criteria": rows,
+        "version": VERSION, "recommendation": rec, "overall": overall, "confidence": conf, "criteria": rows, "reason": explain(rec, overall, rows, notes),
         "concerns": concerns, "summary": summary, "candidate_words": cand_words, "samples": len(samples),
         "model": llm.name, "quality_checks": qa, "blind": ["name", "voice", "accent", "audio"],
         "skipped_topics": state.get("skipped", []), "claims": state.get("claims", []), "contradictions": state.get("contradictions", []),

@@ -137,6 +137,11 @@ class FakeLLM:
             return _fake_evaluate(h)
         if task == "rewrite":
             return {"text": _fake_rewrite(h.get("style", ""), h.get("text", ""))}
+        if task == "resume":
+            from ..resume import heuristic_profile
+            return {k: v for k, v in heuristic_profile(h.get("resume", "")).items() if k != "method"}
+        if task == "tailor":
+            return {}          # offline: the fixed template anchors the question on the resume line instead
         return {}
 
     async def stream(self, task, system, user, *, temperature=0.6, max_tokens=220, hint=None) -> AsyncIterator[str]:
@@ -240,17 +245,23 @@ def _fake_compose(h: dict) -> str:
 
 def _fake_evaluate(h: dict) -> dict:
     turns = h.get("candidate_turns", [])
+    nxt = {"a concrete number or outcome": "a measurable result", "what they personally did versus the team": "their own contribution, separate from the team's",
+           "why they chose that approach": "the reasoning or trade-off behind the choice"}
     out = []
     for c in h.get("criteria", []):
-        best = max(turns, key=lambda t: len(t["text"]), default=None)
+        mine = [t for t in turns if t.get("criterion_id") == c["id"]] or turns
+        best = max(mine, key=lambda t: len(t["text"]), default=None)
         if not best or len(best["text"].split()) < 12:
             out.append({"criterion_id": c["id"], "score": None, "rationale": "Not enough substantive answer to judge.", "evidence": []})
             continue
-        a = _fake_assess(best["text"])
+        a = _fake_assess(" ".join(t["text"] for t in mine))
         sent = sorted(re.split(r"(?<=[.!?])\s+", best["text"]), key=len, reverse=True)[0]
-        out.append({"criterion_id": c["id"], "score": 1 + a["quality"], "rationale": "Based on the specificity of the longest answer.",
+        score = 1 + a["quality"]
+        anchor = (c.get("anchors") or {}).get(str(score), "")
+        out.append({"criterion_id": c["id"], "score": score, "rationale": f"Meets level {score}: {anchor}".strip(),
+                    "missing": ("To reach the next level: " + "; ".join(nxt.get(g, g) for g in a["gaps"]) + ".") if a["gaps"] and score < 4 else "",
                     "evidence": [{"turn_id": best["id"], "quote": sent[:200]}]})
-    return {"criteria": out, "summary": "Offline heuristic evaluation (no LLM configured).", "concerns": []}
+    return {"criteria": out, "summary": "Offline evaluation by rules (the language model was not available for this run).", "concerns": []}
 
 
 def _fake_rewrite(style: str, text: str) -> str:
