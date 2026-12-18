@@ -1,0 +1,60 @@
+"use client";
+import { useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { api } from "@/lib/api";
+
+export default function Join() {
+  const { slug } = useParams<{ slug: string }>();
+  const router = useRouter();
+  const [info, setInfo] = useState<any>(null);
+  const [name, setName] = useState("");
+  const [err, setErr] = useState("");
+  const [saved, setSaved] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api(`/api/join/${slug}`).then(setInfo).catch(() => setErr("This interview link is not valid."));
+    setSaved(localStorage.getItem(`cadence:join:${slug}`));
+  }, [slug]);
+
+  async function start() {
+    setBusy(true);
+    try {
+      const { token } = await api(`/api/join/${slug}`, { method: "POST", body: JSON.stringify({ name }) });
+      localStorage.setItem(`cadence:join:${slug}`, token);
+      router.push(`/s/${token}`);
+    } catch {
+      setErr("Could not start. Please try again.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="wrap" style={{ maxWidth: 620, paddingTop: "12vh" }}>
+      <div className="brand" style={{ marginBottom: 40 }}><i />Cadence</div>
+      {err && <p className="err">{err}</p>}
+      {info && (
+        <div className="stack fade-in">
+          <div className="tiny">First-round interview</div>
+          <h1>{info.title}</h1>
+          <p>
+            A {info.duration_min}-minute spoken conversation with Maya, an AI interviewer{info.language === "hi-IN" ? ", in Hindi or Hinglish" : ""}.
+            Find a quiet spot and, if you can, use headphones. You will be asked for consent before anything is recorded.
+          </p>
+          {saved && (
+            <div className="notice row between">
+              <span>You already started this interview on this device.</span>
+              <button className="btn sm" onClick={() => router.push(`/s/${saved}`)}>Resume it</button>
+            </div>
+          )}
+          <div>
+            <label>Your name, as the hiring team knows you</label>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" onKeyDown={(e) => e.key === "Enter" && name.trim() && start()} />
+          </div>
+          <button className="btn primary" disabled={!name.trim() || busy} onClick={start}>Continue</button>
+          <p className="small dim">Your name is shown to the hiring team. It is never shown to the AI that evaluates your answers.</p>
+        </div>
+      )}
+    </main>
+  );
+}

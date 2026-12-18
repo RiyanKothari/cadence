@@ -16,7 +16,10 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from dataclasses import asdict
+
 from ..providers.llm import LLM, LLMError
+from . import claims as cg
 from . import prompts
 from .plan import WRAP_S, next_topic
 
@@ -60,6 +63,8 @@ class G(TypedDict, total=False):
     budget: float
     title: str
     kind: str                       # first | answer | silence | resume
+    turn_id: str
+    seq: int
     obs: dict
     assessment: dict
     directive: Directive
@@ -123,8 +128,10 @@ class Brain:
         g.add_node("fixed", self._fixed)
         g.add_node("assess", self._assess)
         g.add_node("decide", self._decide)
+        g.add_node("readback", self._readback)
         g.add_edge(START, "observe")
-        g.add_conditional_edges("observe", lambda s: s["obs"]["route"], {"fixed": "fixed", "assess": "assess"})
+        g.add_conditional_edges("observe", lambda s: s["obs"]["route"], {"fixed": "fixed", "assess": "assess", "readback": "readback"})
+        g.add_edge("readback", END)
         g.add_edge("assess", "decide")
         g.add_edge("fixed", END)
         g.add_edge("decide", END)
@@ -144,6 +151,8 @@ class Brain:
             route = "fixed"
         elif wc == 0:
             route = "fixed"
+        elif st.get("awaiting_readback") and not INJECTION.search(text):
+            route = "readback"
         elif INJECTION.search(text):
             route, flags = "fixed", ["manipulation_attempt"]
         elif CLARIFY.search(text) and wc <= 18:
@@ -185,6 +194,55 @@ class Brain:
         a["quality"] = max(0, min(3, int(a.get("quality", 1))))
         return {"assessment": a}
 
+    async def _readback(self, s: G) -> dict:
+        """The candidate answered our read-back. Record it on the claim, then carry on with what we had planned."""
+        st, text = s["st"], s["text"]
+        rb = st.pop("awaiting_readback")
+        verdict = cg.readback_reply(text)
+        claim = st["claims"][rb["claim_idx"]]
+        claim["confirmed"] = verdict
+        if verdict == "corrected":
+            claim["correction"] = text[:200]
+            claim["correction_turn"] = s.get("turn_id", "")
+        d = Directive(**rb["pending"])
+        d.reason = f"read-back {verdict}; " + d.reason
+        d.assessment = {"readback": verdict}
+        return {"directive": d}
+
+    def _claims(self, s: G, a: dict, d: Directive) -> Directive:
+        """Grow the claim graph; maybe swap the planned act for a contradiction probe or a read-back."""
+        st = s["st"]
+        st.setdefault("claims", [])
+        st.setdefault("contradictions", [])
+        cur = s["obs"]["cur"]
+        topic = cur["id"] if cur else ""
+        open_c = st.pop("contradiction_open", None)
+        if open_c is not None and open_c < len(st["contradictions"]):
+            st["contradictions"][open_c]["resolved_by"] = s.get("turn_id", "")
+        new = cg.clean(a.get("claims") or [], s.get("turn_id", ""), s.get("seq", 0), topic)
+        contra = cg.find_new_contradiction(st, new)
+        base = len(st["claims"])
+        st["claims"].extend(new)
+        remaining = s["budget"] - s["elapsed"]
+        if d.act not in ("next", "probe") or remaining - WRAP_S < 60:
+            return d
+        if contra and sum(1 for c in st["contradictions"] if c["probed"]) < 2:
+            contra["probed"] = True
+            contra["turn_id"] = s.get("turn_id", "")
+            st["contradictions"].append({k: v for k, v in contra.items() if k not in ("earlier", "now")} | {"earlier": contra["earlier"], "now": contra["now"]})
+            st["contradiction_open"] = len(st["contradictions"]) - 1
+            e, n = contra["earlier"], contra["now"]
+            q = cur["question"] if cur else st.get("last_question", "")
+            return Directive("contradiction", q, topic, claim=f"Earlier you said \"{e['quote'] or e['value']}\", and just now \"{n['quote'] or n['value']}\".",
+                             answer=d.answer, assessment=a, flags=d.flags, reason=f"claims conflict on {contra['key'].replace('_', ' ')}; asking once, neutrally")
+        rb = cg.readback_candidate(new, st, topic)
+        if rb and remaining - WRAP_S > 150:
+            st.setdefault("readback_topics", []).append(topic)
+            st["awaiting_readback"] = {"claim_idx": base + new.index(rb), "pending": asdict(d)}
+            return Directive("readback", d.question, topic, claim=rb["quote"] or rb["value"], answer=d.answer, assessment=a, flags=d.flags,
+                             reason="reading one key number back so the evidence is confirmed by the candidate, not guessed by speech-to-text")
+        return d
+
     async def _decide(self, s: G) -> dict:
         st, a, text = s["st"], s["assessment"], s["text"]
         flags: list[str] = []
@@ -202,14 +260,17 @@ class Brain:
             return {"directive": Directive("wrap", assessment=a, flags=flags, reason="candidate asked to stop", end_after=True)}
         d = decide_policy(st, s["plan"], s["elapsed"], s["budget"], a)
         d.answer, d.flags = text, flags
+        d = self._claims(s, a, d)
         if a["quality"] <= 1:
             st["weak_streak"] = st.get("weak_streak", 0) + 1
         else:
             st["weak_streak"] = 0
         return {"directive": d}
 
-    async def decide(self, *, text: str, st: dict, plan: list, criteria: list, elapsed: float, budget: float, title: str, kind: str = "answer") -> Directive:
-        out = await self.graph.ainvoke({"text": text, "st": st, "plan": plan, "criteria": criteria, "elapsed": elapsed, "budget": budget, "title": title, "kind": kind})
+    async def decide(self, *, text: str, st: dict, plan: list, criteria: list, elapsed: float, budget: float, title: str, kind: str = "answer",
+                     turn_id: str = "", seq: int = 0) -> Directive:
+        out = await self.graph.ainvoke({"text": text, "st": st, "plan": plan, "criteria": criteria, "elapsed": elapsed, "budget": budget,
+                                        "title": title, "kind": kind, "turn_id": turn_id, "seq": seq})
         return out["directive"]
 
     def compose(self, d: Directive, *, title: str, language: str, minutes: int, interrupted_after: str = "") -> AsyncIterator[str]:

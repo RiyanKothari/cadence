@@ -150,7 +150,18 @@ def _fake_assess(answer: str) -> dict:
     if not has_why:
         gaps.append("why they chose that approach")
     claim = next((s for s in re.split(r"(?<=[.!?])\s+", answer) if len(s.split()) > 6), "")
-    return {"quality": quality, "gaps": gaps, "claim": claim[:140], "off_topic": False, "asks_clarification": False,
+    claims = []
+    m = re.search(r"team of (\w+)|(\w+) (?:engineers|people) on the team", answer, re.I)
+    if m:
+        claims.append({"key": "team_size", "value": m.group(1) or m.group(2), "project": "", "quote": m.group(0)})
+    if re.search(r"\b(alone|by myself|on my own|single-?handedly)\b", answer, re.I):
+        q = re.search(r"[^.]*\b(alone|by myself|on my own|single-?handedly)\b[^.]*", answer, re.I).group(0).strip()
+        claims.append({"key": "team_size", "value": "1 (alone)", "project": "", "quote": q})
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(ms|milliseconds|seconds|percent|%|users|requests)", answer, re.I)
+    if m:
+        q = re.search(r"[^.]*" + re.escape(m.group(0)) + r"[^.]*", answer).group(0).strip()
+        claims.append({"key": "latency" if m.group(2).lower() in ("ms", "milliseconds", "seconds") else "outcome_metric", "value": m.group(0), "project": "", "quote": q})
+    return {"claims": claims, "quality": quality, "gaps": gaps, "claim": claim[:140], "off_topic": False, "asks_clarification": False,
             "wants_to_stop": bool(re.search(r"\b(end the interview|i want to stop|stop the interview)\b", answer, re.I))}
 
 
@@ -194,6 +205,10 @@ def _fake_compose(h: dict) -> str:
         return f"I can only ask the interview questions, so let's stay on those. {q}"
     if act == "nudge":
         return "Take your time. I'm still here, whenever you're ready."
+    if act == "readback":
+        return f"Just to check I heard that right: {claim.rstrip('.')}?"
+    if act == "contradiction":
+        return f"Help me square two things. {claim} Which is closer?"
     if act == "wrap":
         return "That's all the time I have, and thank you, this was really helpful. The hiring team will review our conversation and be in touch. You can close this window now."
     return q or "Could you say a little more?"

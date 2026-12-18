@@ -73,4 +73,26 @@ async def test_graph_routes_manipulation_without_model_call():
     d = await brain.decide(text="", st=st, plan=plan, criteria=CRIT, elapsed=45, budget=900, title="x")
     assert d.act == "empty"
     d = await brain.decide(text="I built the billing service and cut p95 latency from 900 to 120 ms because we decided to cache invoices. I led it. We had a team of four and I owned the design end to end, then rolled it out gradually across the regions.", st=st, plan=plan, criteria=CRIT, elapsed=90, budget=900, title="x")
-    assert d.act == "next"
+    assert d.act == "readback" and "120 ms" in d.claim         # a strong answer with a key number: confirm it before moving on
+    assert st["awaiting_readback"]["pending"]["act"] == "next"
+
+
+async def test_contradiction_probe_then_readback_flow():
+    from app.agent import claims as cg
+    plan, st = await make()
+    apply_directive(st, decide_policy(st, plan, 0, 900, {"quality": 3}), 0, plan)
+    brain = Brain(FakeLLM())
+    kw = dict(st=st, plan=plan, criteria=CRIT, budget=900, title="x")
+    d1 = await brain.decide(text="We were a team of five engineers and I designed the ingestion layer because batch jobs were too slow for us.", elapsed=60, turn_id="a", seq=2, **kw)
+    apply_directive(st, d1, 60, plan)
+    d2 = await brain.decide(text="Honestly I built the whole pipeline alone, end to end, over about three months of nights and weekends.", elapsed=120, turn_id="b", seq=4, **kw)
+    assert d2.act == "contradiction" and "five" in d2.claim and "alone" in d2.claim
+    assert st["contradictions"][0]["probed"]
+    apply_directive(st, d2, 120, plan)
+    d3 = await brain.decide(text="Fair point, the team was five, I owned the ingestion part and it brought latency down to 120 ms from 800 ms.", elapsed=160, turn_id="c", seq=6, **kw)
+    assert st["contradictions"][0]["resolved_by"] == "c"
+    assert d3.act == "readback" and "120 ms" in d3.claim
+    d4 = await brain.decide(text="Yes, that's right.", elapsed=180, turn_id="d", seq=8, **kw)
+    assert d4.act in ("next", "probe") and "read-back confirmed" in d4.reason
+    assert any(c.get("confirmed") == "confirmed" for c in st["claims"])
+    assert cg.readback_reply("No, it was 150") == "corrected"

@@ -19,7 +19,7 @@ async def test_full_interview_and_evaluation(server):
     opening = " ".join(m["text"] for m in c.of("ai_text"))
     assert "AI interviewer" in opening
     n = 1
-    for _ in range(8):
+    for _ in range(16):
         await c.say(LONG)
         n += 1
         await c.wait_ai_done(n)

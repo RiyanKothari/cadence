@@ -37,11 +37,27 @@ def _transcript(turns: list[models.Turn]) -> tuple[str, dict]:
     return "\n".join(lines), ids
 
 
-async def _one_sample(llm: LLM, interview: models.Interview, transcript: str, cands: list[dict], temperature: float) -> dict:
+def claim_notes(state: dict) -> str:
+    """What the interview itself established about the candidate's claims, for the evaluator to weigh."""
+    lines = []
+    for c in state.get("claims", []):
+        if c.get("confirmed") == "confirmed":
+            lines.append(f"- CONFIRMED by the candidate on read-back: {c['quote'] or c['value']}")
+        elif c.get("confirmed") == "corrected":
+            lines.append(f"- The candidate CORRECTED a read-back of \"{c['quote'] or c['value']}\" to: {c.get('correction', '')}")
+    for k in state.get("contradictions", []):
+        lines.append(f"- Two statements conflicted ({k['key']}): \"{k['earlier'].get('quote') or k['earlier'].get('value')}\" vs \"{k['now'].get('quote') or k['now'].get('value')}\". "
+                     f"The candidate was asked to reconcile them (see the turn after the interviewer raised it). Judge the reconciliation on its merits; an honest correction is not a negative.")
+    return "\n".join(lines)
+
+
+async def _one_sample(llm: LLM, interview: models.Interview, transcript: str, cands: list[dict], temperature: float, notes: str = "") -> dict:
     crit_txt = "\n".join(
         f"- criterion_id={c['id']} | {c['name']}{' (MUST-HAVE)' if c['must_have'] else ''}: {c['description']}\n  anchors: " +
         " | ".join(f"{k}={v}" for k, v in sorted(c['anchors'].items())) for c in interview.criteria)
     user = f"Role: {interview.title}\n\nCriteria:\n{crit_txt}\n\nTranscript:\n{transcript}"
+    if notes:
+        user += f"\n\nClaim checks made during the interview:\n{notes}"
     data = await llm.json("evaluate", prompts.EVAL_SYSTEM, user, temperature=temperature, max_tokens=1800,
                           hint={"criteria": interview.criteria, "candidate_turns": cands})
     return data if isinstance(data, dict) else {}
@@ -108,6 +124,14 @@ def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: 
     return out, {"quotes_dropped": dropped_total, "scores_discarded_unsupported": unsupported}
 
 
+def mark_confirmed(rows: list[dict], state: dict) -> None:
+    """Evidence that overlaps a claim the candidate confirmed on read-back gets a 'confirmed by candidate' badge."""
+    conf = [c for c in state.get("claims", []) if c.get("confirmed") == "confirmed" and c.get("quote")]
+    for r in rows:
+        for e in r["evidence"]:
+            e["confirmed"] = any(c["turn_id"] == e["turn_id"] and (quote_support(c["quote"], e["quote"]) > 0.6 or quote_support(e["quote"], c["quote"]) > 0.6) for c in conf)
+
+
 def recommend(rows: list[dict], cand_words: int, flags: list[str]) -> tuple[str, float | None, str, list[str]]:
     scored = [r for r in rows if r["score"] is not None]
     notes: list[str] = []
@@ -146,7 +170,8 @@ async def evaluate_session(session_id: str, llm: LLM, k: int = 3) -> dict:
     summary, model_concerns = "", []
     if cands:
         temps = [0.1, 0.4, 0.4][:k] if k > 1 else [0.1]
-        res = await asyncio.gather(*[_one_sample(llm, interview, transcript, cands, t) for t in temps], return_exceptions=True)
+        notes = claim_notes(state)
+        res = await asyncio.gather(*[_one_sample(llm, interview, transcript, cands, t, notes) for t in temps], return_exceptions=True)
         ok = [r for r in res if isinstance(r, dict)]
         if not ok:
             raise LLMError(str([r for r in res if isinstance(r, Exception)][:1]))
@@ -154,6 +179,7 @@ async def evaluate_session(session_id: str, llm: LLM, k: int = 3) -> dict:
         summary = str(ok[0].get("summary") or "")[:600]
         model_concerns = [str(c)[:300] for c in (ok[0].get("concerns") or []) if isinstance(c, str)][:4]
     rows, qa = combine(interview, samples or [[]], cand_by_id, state, interview.plan)
+    mark_confirmed(rows, state)
     rec, overall, conf, notes = recommend(rows, cand_words, flags)
     concerns: list[str] = list(notes) + model_concerns
     if flags:
@@ -162,7 +188,7 @@ async def evaluate_session(session_id: str, llm: LLM, k: int = 3) -> dict:
         "version": VERSION, "recommendation": rec, "overall": overall, "confidence": conf, "criteria": rows,
         "concerns": concerns, "summary": summary, "candidate_words": cand_words, "samples": len(samples),
         "model": llm.name, "quality_checks": qa, "blind": ["name", "voice", "accent", "audio"],
-        "skipped_topics": state.get("skipped", []), "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "skipped_topics": state.get("skipped", []), "claims": state.get("claims", []), "contradictions": state.get("contradictions", []), "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
     async with db.session() as s:
         ev = (await s.execute(select(models.Evaluation).where(models.Evaluation.session_id == session_id))).scalar_one_or_none()

@@ -30,6 +30,8 @@ FALLBACK_TEXT = {
     "next": "Thanks. Let's move on. {q}", "probe": "Could you tell me a bit more about that?",
     "clarify": "Of course, let me rephrase. {q}", "redirect": "I can only run the interview questions, so let's stay with those. {q}",
     "nudge": "Take your time. I'm here whenever you're ready.", "empty": "Sorry, I didn't catch that. Could you say it again?",
+    "readback": "Just to check I heard that right: {c}?",
+    "contradiction": "Help me square two things. {c} Which is closer?",
     "resume": "Sorry, we got disconnected for a moment. Let me repeat the question. {q}",
     "wrap": "Thank you, that's all the time we have. The hiring team will review our conversation and be in touch. You can close this window now.",
 }
@@ -419,7 +421,7 @@ class LiveSession:
     async def respond_to(self, text: str, turn_id: str, m: dict) -> None:
         self.barge_flag = False
         d = await self.d.brain.decide(text=text, st=self.st, plan=self.interview["plan"], criteria=self.interview["criteria"],
-                                      elapsed=self.elapsed, budget=self.budget, title=self.interview["title"])
+                                      elapsed=self.elapsed, budget=self.budget, title=self.interview["title"], turn_id=turn_id, seq=self.seq)
         apply_directive(self.st, d, self.elapsed, self.interview["plan"])
         for f in d.flags:
             if f not in self.flags:
@@ -479,7 +481,7 @@ class LiveSession:
                         await out_q.put((sent, asyncio.create_task(self._tts(sent, lang))))
                 except LLMError:
                     self.d.counters["llm_errors"] += 1
-                    text = FALLBACK_TEXT[d.act].format(q=d.question)
+                    text = FALLBACK_TEXT[d.act].format(q=d.question, c=d.claim)
                     for sent in [x for x in text.replace("? ", "?|").replace(". ", ".|").split("|") if x]:
                         await out_q.put((sent, asyncio.create_task(self._tts(sent, lang))))
             finally:
