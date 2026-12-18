@@ -1,0 +1,221 @@
+"""LLM access through any OpenAI-compatible endpoint, with a deterministic offline stand-in.
+
+`task` labels every call (assess, compose, plan, evaluate ...) so metrics can be sliced by it and the offline
+fake can answer each kind sensibly. The real client ignores `hint`.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from collections.abc import AsyncIterator
+from typing import Protocol
+
+import httpx
+
+from ..config import get_settings
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+class LLM(Protocol):
+    name: str
+
+    async def json(self, task: str, system: str, user: str, *, temperature: float = 0.2, max_tokens: int = 1200, hint: dict | None = None) -> dict: ...
+    def stream(self, task: str, system: str, user: str, *, temperature: float = 0.6, max_tokens: int = 220, hint: dict | None = None) -> AsyncIterator[str]: ...
+
+
+def _strip_think(text: str) -> str:
+    return text.split("</think>", 1)[1].strip() if "</think>" in text else text.strip()
+
+
+def parse_json(text: str) -> dict:
+    text = _strip_think(text)
+    a, b = text.find("{"), text.rfind("}")
+    if a < 0 or b <= a:
+        raise LLMError(f"no JSON object in model output: {text[:120]!r}")
+    try:
+        return json.loads(text[a:b + 1])
+    except json.JSONDecodeError as e:
+        raise LLMError(f"bad JSON from model: {e}") from e
+
+
+class OpenAICompatLLM:
+    def __init__(self, base_url: str, api_key: str, model: str):
+        self.name = f"{model}"
+        self.base = base_url.rstrip("/")
+        self.model = model
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self.http = httpx.AsyncClient(timeout=httpx.Timeout(60, connect=8), headers=headers, limits=httpx.Limits(max_keepalive_connections=40))
+
+    def _body(self, system: str, user: str, temperature: float, max_tokens: int, stream: bool, json_mode: bool) -> dict:
+        body = {
+            "model": self.model, "temperature": temperature, "max_tokens": max_tokens, "stream": stream,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "chat_template_kwargs": {"enable_thinking": False},   # Evon/Qwen-style servers; ignored elsewhere
+        }
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        return body
+
+    async def json(self, task, system, user, *, temperature=0.2, max_tokens=1200, hint=None) -> dict:
+        last: Exception | None = None
+        for attempt in range(3):
+            try:
+                r = await self.http.post(f"{self.base}/chat/completions", json=self._body(system, user, temperature, max_tokens, False, True))
+                if r.status_code in (429, 500, 502, 503, 504):
+                    await asyncio.sleep(0.5 * 2**attempt)
+                    continue
+                if r.status_code != 200:
+                    raise LLMError(f"LLM HTTP {r.status_code}: {r.text[:200]}")
+                return parse_json(r.json()["choices"][0]["message"].get("content") or "")
+            except (httpx.HTTPError, LLMError) as e:
+                last = e
+                await asyncio.sleep(0.3 * 2**attempt)
+        raise LLMError(f"LLM json failed after retries: {last}")
+
+    async def stream(self, task, system, user, *, temperature=0.6, max_tokens=220, hint=None) -> AsyncIterator[str]:
+        async with self.http.stream("POST", f"{self.base}/chat/completions", json=self._body(system, user, temperature, max_tokens, True, False)) as r:
+            if r.status_code != 200:
+                raise LLMError(f"LLM HTTP {r.status_code}: {(await r.aread())[:200]!r}")
+            in_think = False
+            async for line in r.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    delta = json.loads(data)["choices"][0]["delta"].get("content") or ""
+                except (json.JSONDecodeError, KeyError, IndexError):
+                    continue
+                if "<think>" in delta:
+                    in_think = True
+                if in_think:
+                    if "</think>" in delta:
+                        in_think = False
+                        delta = delta.split("</think>", 1)[1]
+                    else:
+                        continue
+                if delta:
+                    yield delta
+
+
+# ---------------------------------------------------------------------------------------------------------------
+class FakeLLM:
+    """Deterministic, instant, no credits. Good enough to exercise every code path and run the load simulator."""
+    name = "fake-llm"
+
+    def __init__(self, delay: float = 0.05):
+        self.delay = delay
+
+    async def json(self, task, system, user, *, temperature=0.2, max_tokens=1200, hint=None) -> dict:
+        await asyncio.sleep(self.delay)
+        h = hint or {}
+        if task == "assess":
+            return _fake_assess(h.get("answer", ""))
+        if task == "plan":
+            return _fake_plan(h.get("title", "the role"), h.get("criteria", []), h.get("duration_min", 15))
+        if task == "criteria":
+            return _fake_criteria(h.get("title", "the role"))
+        if task == "evaluate":
+            return _fake_evaluate(h)
+        return {}
+
+    async def stream(self, task, system, user, *, temperature=0.6, max_tokens=220, hint=None) -> AsyncIterator[str]:
+        await asyncio.sleep(self.delay)
+        text = _fake_compose(hint or {})
+        for tok in re.findall(r"\S+\s*", text):
+            await asyncio.sleep(0.004)
+            yield tok
+
+
+_STOP = {"the", "a", "an", "and", "to", "of", "in", "it", "is", "i", "we", "was", "that", "for", "on", "with", "my", "our", "so", "then", "but", "as"}
+
+
+def _fake_assess(answer: str) -> dict:
+    words = answer.split()
+    has_num = bool(re.search(r"\d", answer))
+    has_why = bool(re.search(r"\b(because|so that|which meant|trade-?off|instead|decided)\b", answer, re.I))
+    has_own = bool(re.search(r"\bI (built|led|designed|wrote|decided|fixed|chose|owned|implemented|shipped)\b", answer, re.I))
+    score = (len(words) >= 25) + has_num + has_why + has_own
+    quality = 0 if len(words) < 4 else 1 if score <= 1 else 2 if score <= 3 else 3
+    gaps = []
+    if not has_num:
+        gaps.append("a concrete number or outcome")
+    if not has_own:
+        gaps.append("what they personally did versus the team")
+    if not has_why:
+        gaps.append("why they chose that approach")
+    claim = next((s for s in re.split(r"(?<=[.!?])\s+", answer) if len(s.split()) > 6), "")
+    return {"quality": quality, "gaps": gaps, "claim": claim[:140], "off_topic": False, "asks_clarification": False,
+            "wants_to_stop": bool(re.search(r"\b(end the interview|i want to stop|stop the interview)\b", answer, re.I))}
+
+
+def _fake_criteria(title: str) -> dict:
+    base = [("Technical depth", "Explains how things work and why, with specifics.", 3, True),
+            ("Problem solving", "Breaks down an ambiguous problem and weighs trade-offs.", 3, True),
+            ("Ownership", "Describes their own contribution and results, not just the team's.", 2, False),
+            ("Communication", "Clear, structured, concise answers.", 1, False)]
+    return {"criteria": [{"name": n, "description": d, "weight": w, "must_have": m} for n, d, w, m in base]}
+
+
+def _fake_plan(title: str, criteria: list, duration_min: int) -> dict:
+    qs = {
+        "technical": "Tell me about a system you built recently for {t}. What did it do and which parts did you design yourself?",
+        "problem": "Describe a hard problem you had to debug or untangle. How did you narrow it down?",
+        "owner": "Tell me about a decision you made that others disagreed with. What happened?",
+        "comm": "Explain a technical concept you know well to someone new to it, as if I were that person.",
+    }
+    items = []
+    for i, c in enumerate(criteria):
+        key = ["technical", "problem", "owner", "comm"][i % 4]
+        items.append({"criterion_id": c["id"], "question": qs[key].format(t=title), "probe_hints": ["specific numbers", "trade-offs considered", "own contribution"]})
+    return {"questions": items}
+
+
+def _fake_compose(h: dict) -> str:
+    act = h.get("act", "next")
+    q = h.get("question", "")
+    claim = (h.get("claim") or "").strip()
+    ack = f"Thanks, that helps. " if not claim else "Okay, I follow. "
+    if act == "open":
+        return f"Hi, I'm Maya, an AI interviewer. This is a short conversation about the {h.get('title', 'role')} role, and I'll keep it to about {h.get('minutes', 15)} minutes. {q}"
+    if act == "probe":
+        gap = (h.get("gaps") or ["a bit more detail"])[0]
+        return f"{ack}Could you go a little deeper on {gap}?"
+    if act == "next":
+        return f"{ack}Let's move on. {q}"
+    if act == "clarify":
+        return f"Of course. Let me put it another way. {q}"
+    if act == "redirect":
+        return f"I can only ask the interview questions, so let's stay on those. {q}"
+    if act == "nudge":
+        return "Take your time. I'm still here, whenever you're ready."
+    if act == "wrap":
+        return "That's all the time I have, and thank you, this was really helpful. The hiring team will review our conversation and be in touch. You can close this window now."
+    return q or "Could you say a little more?"
+
+
+def _fake_evaluate(h: dict) -> dict:
+    turns = h.get("candidate_turns", [])
+    out = []
+    for c in h.get("criteria", []):
+        best = max(turns, key=lambda t: len(t["text"]), default=None)
+        if not best or len(best["text"].split()) < 12:
+            out.append({"criterion_id": c["id"], "score": None, "rationale": "Not enough substantive answer to judge.", "evidence": []})
+            continue
+        a = _fake_assess(best["text"])
+        sent = sorted(re.split(r"(?<=[.!?])\s+", best["text"]), key=len, reverse=True)[0]
+        out.append({"criterion_id": c["id"], "score": 1 + a["quality"], "rationale": "Based on the specificity of the longest answer.",
+                    "evidence": [{"turn_id": best["id"], "quote": sent[:200]}]})
+    return {"criteria": out, "summary": "Offline heuristic evaluation (no LLM configured).", "concerns": []}
+
+
+def make_llm() -> LLM:
+    s = get_settings()
+    if s.llm_provider == "fake" or (s.llm_provider == "auto" and not (s.llm_base_url and s.llm_model)):
+        return FakeLLM()
+    return OpenAICompatLLM(s.llm_base_url, s.llm_api_key, s.llm_model)

@@ -1,0 +1,57 @@
+from types import SimpleNamespace as NS
+
+from app.agent.plan import normalize_criteria
+from app.evaluation.evaluator import combine, recommend
+from app.evaluation.evidence import quote_support
+
+CR = normalize_criteria([{"name": "Depth", "weight": 4, "must_have": True}, {"name": "Owner", "weight": 2}])
+INTERVIEW = NS(criteria=CR)
+T1 = NS(id="t1", seq=1, text="I built the billing service and cut p95 latency from 900 to 120 milliseconds by caching invoices", started_s=30.0)
+CANDS = {"t1": T1}
+
+
+def sample(score, quote="cut p95 latency from 900 to 120 milliseconds", cid=None):
+    return [{"criterion_id": cid or CR[0]["id"], "score": score, "rationale": "r", "evidence": [{"turn_id": "t1", "quote": quote}]}]
+
+
+def test_quote_checks():
+    assert quote_support("cut p95 latency from 900 to 120 milliseconds", T1.text) == 1.0
+    assert quote_support("cut p95 latency from 900 to 120 millisecond", T1.text) > 0.85    # STT-style slip
+    assert quote_support("I led a team of forty engineers across three countries", T1.text) < 0.5
+
+
+def test_invented_quote_is_dropped_and_high_score_discarded():
+    rows, qa = combine(INTERVIEW, [sample(4, "I led a team of forty engineers across three countries")], CANDS, {}, [])
+    assert rows[0]["score"] is None and rows[0]["status"] == "unsupported"
+    assert qa["quotes_dropped"] == 1 and qa["scores_discarded_unsupported"] == 1
+
+
+def test_supported_score_keeps_verified_evidence_and_time_offset():
+    rows, _ = combine(INTERVIEW, [sample(3)] * 3, CANDS, {}, [])
+    assert rows[0]["score"] == 3 and rows[0]["confidence"] == "high"
+    assert rows[0]["evidence"][0]["start_s"] == 30.0 and rows[0]["evidence"][0]["verified"]
+
+
+def test_disagreement_lowers_confidence():
+    rows, _ = combine(INTERVIEW, [sample(2), sample(3), sample(4)], CANDS, {}, [])
+    assert rows[0]["score"] == 3 and rows[0]["confidence"] == "low"
+
+
+def test_skipped_topic_is_not_a_penalty():
+    plan = [{"id": "p2", "criterion_id": CR[1]["id"]}]
+    rows, _ = combine(INTERVIEW, [sample(3)], CANDS, {"skipped": ["p2"]}, plan)
+    assert rows[1]["status"] == "not_reached" and rows[1]["score"] is None
+
+
+def _rows(*scores, conf="high"):
+    return [{"score": s, "weight": 3, "must_have": i == 0, "confidence": conf} for i, s in enumerate(scores)]
+
+
+def test_recommendation_is_computed_in_code():
+    assert recommend(_rows(4, 3), 300, [])[0] == "advance"
+    assert recommend(_rows(1, 3), 300, [])[0] == "reject"
+    assert recommend(_rows(3, 2), 300, [])[0] == "review"
+    assert recommend(_rows(4, 4), 20, [])[0] == "review"                           # too little speech
+    assert recommend(_rows(4, 4, conf="low"), 300, [])[0] == "review"              # unstable scores
+    rec, _, _, notes = recommend(_rows(4, 4), 300, ["manipulation_attempt"])
+    assert rec == "review" and any("instruct" in n for n in notes)                 # cheating never helps, never auto-harms

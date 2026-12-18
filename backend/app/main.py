@@ -1,0 +1,299 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import datetime as dt
+import secrets
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
+
+from . import db, models
+from .agent.plan import build_plan, normalize_criteria, suggest_criteria
+from .config import get_settings
+from .deps import get_deps
+from .jobs import kick_evaluation, sweeper, warm_fillers
+from .providers.audio import pcm_to_wav
+from .quality import pct, session_quality, summarize
+from .voice.runtime import LiveSession
+
+CONSENT_VERSION = "2026-12-a"
+CONSENT_TEXT = [
+    "You are about to speak with Maya, an AI interviewer. You are not speaking with a person.",
+    "Your voice will be recorded and turned into text. Both are used only to evaluate you for this role.",
+    "The AI does not make the hiring decision: a member of the hiring team reviews the conversation and decides.",
+    "You can stop at any time. You can ask Maya to repeat or rephrase a question.",
+]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await db.init_db()
+    deps = get_deps()
+    bg = [asyncio.create_task(sweeper()), asyncio.create_task(warm_fillers(deps))]
+    yield
+    # Redeploy: tell every attached candidate to reconnect, and persist their clocks first. The next worker resumes them.
+    for ls in list(deps.live.values()):
+        with contextlib.suppress(Exception):
+            await ls.send({"t": "closing", "reason": "server_restart", "reconnect_ms": 400})
+            await ls.save()
+    for t in bg:
+        t.cancel()
+
+
+app = FastAPI(title="Cadence", version="0.1", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in get_settings().allowed_origins.split(",")],
+                   allow_methods=["*"], allow_headers=["*"])
+
+
+def admin(x_admin: str = Header(default="")) -> None:
+    pw = get_settings().admin_password
+    if pw and not secrets.compare_digest(x_admin, pw):
+        raise HTTPException(401, "recruiter password required")
+
+
+# --------------------------------------------------------------------------------------------- recruiter
+class CriterionIn(BaseModel):
+    name: str
+    description: str = ""
+    weight: int = 3
+    must_have: bool = False
+
+
+class InterviewIn(BaseModel):
+    title: str = Field(min_length=2, max_length=200)
+    job_description: str = ""
+    language: str = "en-IN"
+    duration_min: int = Field(default=15, ge=5, le=45)
+    criteria: list[CriterionIn] = []
+
+
+class SuggestIn(BaseModel):
+    title: str
+    job_description: str = ""
+
+
+def iv_out(iv: models.Interview, n_sessions: int | None = None) -> dict:
+    return {"id": iv.id, "slug": iv.slug, "title": iv.title, "job_description": iv.job_description, "language": iv.language,
+            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "created_at": iv.created_at.isoformat(),
+            "candidates": n_sessions}
+
+
+@app.post("/api/criteria/suggest", dependencies=[Depends(admin)])
+async def api_suggest(body: SuggestIn):
+    return {"criteria": await suggest_criteria(get_deps().llm, body.title, body.job_description)}
+
+
+@app.post("/api/interviews", dependencies=[Depends(admin)])
+async def api_create_interview(body: InterviewIn):
+    llm = get_deps().llm
+    crit = normalize_criteria([c.model_dump() for c in body.criteria]) if body.criteria else await suggest_criteria(llm, body.title, body.job_description)
+    if body.language not in ("en-IN", "hi-IN"):
+        raise HTTPException(400, "language must be en-IN or hi-IN")
+    plan = await build_plan(llm, body.title, body.job_description, body.language, body.duration_min, crit)
+    iv = models.Interview(slug=secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")[:8], title=body.title, job_description=body.job_description,
+                          language=body.language, duration_min=body.duration_min, criteria=crit, plan=plan)
+    async with db.session() as s:
+        s.add(iv)
+        await s.commit()
+    return iv_out(iv, 0)
+
+
+class PlanPatch(BaseModel):
+    questions: dict[str, str]          # plan item id -> question text
+
+
+@app.patch("/api/interviews/{iid}", dependencies=[Depends(admin)])
+async def api_patch_interview(iid: str, body: PlanPatch):
+    async with db.session() as s:
+        iv = await s.get(models.Interview, iid)
+        if not iv:
+            raise HTTPException(404)
+        iv.plan = [{**p, "question": body.questions.get(p["id"], p["question"])[:400]} for p in iv.plan]
+        await s.commit()
+        return iv_out(iv)
+
+
+@app.get("/api/interviews", dependencies=[Depends(admin)])
+async def api_list_interviews():
+    async with db.session() as s:
+        rows = (await s.execute(select(models.Interview).order_by(models.Interview.created_at.desc()))).scalars().all()
+        counts = dict((await s.execute(select(models.Session.interview_id, func.count()).group_by(models.Session.interview_id))).all())
+    return [iv_out(iv, counts.get(iv.id, 0)) for iv in rows]
+
+
+@app.get("/api/interviews/{iid}", dependencies=[Depends(admin)])
+async def api_get_interview(iid: str):
+    async with db.session() as s:
+        iv = await s.get(models.Interview, iid)
+        if not iv:
+            raise HTTPException(404)
+        sessions = (await s.execute(select(models.Session).where(models.Session.interview_id == iid).order_by(models.Session.created_at.desc())
+                                    .options(selectinload(models.Session.evaluation)))).scalars().all()
+    deps = get_deps()
+    out = []
+    for x in sessions:
+        r = (x.evaluation.result if x.evaluation and x.evaluation.status == "done" else {}) or {}
+        out.append({"id": x.id, "name": x.candidate_name, "status": x.status, "live": x.token in deps.live, "created_at": x.created_at.isoformat(),
+                    "interview_s": round(x.elapsed_s), "recommendation": r.get("recommendation"), "overall": r.get("overall"),
+                    "confidence": r.get("confidence"), "evaluation": x.evaluation.status if x.evaluation else None,
+                    "decision": x.evaluation.decision if x.evaluation else "", "flags": x.integrity_flags})
+    return {**iv_out(iv, len(out)), "sessions": out}
+
+
+@app.get("/api/sessions/{sid}/review", dependencies=[Depends(admin)])
+async def api_review(sid: str):
+    async with db.session() as s:
+        sess = (await s.execute(select(models.Session).where(models.Session.id == sid)
+                                .options(selectinload(models.Session.turns), selectinload(models.Session.evaluation), selectinload(models.Session.interview)))).scalar_one_or_none()
+        if not sess:
+            raise HTTPException(404)
+        turns = [{"id": t.id, "seq": t.seq, "role": t.role, "text": t.text, "spoken_text": t.spoken_text, "act": t.act, "interrupted": t.interrupted,
+                  "started_s": t.started_s, "duration_s": t.duration_s, "has_audio": bool(t.audio),
+                  "reason": (t.assessment or {}).get("reason", ""), "quality": (t.assessment or {}).get("quality"), "flags": (t.assessment or {}).get("flags", [])}
+                 for t in sess.turns]
+        ev = sess.evaluation
+        iv = sess.interview
+        head = {"id": sess.id, "name": sess.candidate_name, "status": sess.status, "end_reason": sess.end_reason, "flags": sess.integrity_flags,
+                "created_at": sess.created_at.isoformat(), "consent_at": sess.consent_at.isoformat() if sess.consent_at else None,
+                "consent_version": sess.consent_text_version}
+        interview = {"id": iv.id, "title": iv.title, "criteria": iv.criteria, "plan": iv.plan, "language": iv.language, "duration_min": iv.duration_min}
+        evaluation = {"status": ev.status, "result": ev.result, "decision": ev.decision, "note": ev.decision_note,
+                      "decided_at": ev.decided_at.isoformat() if ev.decided_at else None} if ev else None
+    return {"session": head, "interview": interview, "turns": turns, "evaluation": evaluation, "quality": await session_quality(sid)}
+
+
+class DecisionIn(BaseModel):
+    decision: str = Field(pattern="^(advance|reject|hold)$")
+    note: str = ""
+
+
+@app.post("/api/sessions/{sid}/decision", dependencies=[Depends(admin)])
+async def api_decision(sid: str, body: DecisionIn):
+    async with db.session() as s:
+        ev = (await s.execute(select(models.Evaluation).where(models.Evaluation.session_id == sid))).scalar_one_or_none()
+        if not ev:
+            raise HTTPException(404, "no evaluation yet")
+        ev.decision, ev.decision_note, ev.decided_at = body.decision, body.note[:1000], dt.datetime.now(dt.timezone.utc)
+        await s.commit()
+    return {"ok": True}
+
+
+@app.post("/api/sessions/{sid}/evaluate", dependencies=[Depends(admin)])
+async def api_reevaluate(sid: str):
+    async with db.session() as s:
+        ev = (await s.execute(select(models.Evaluation).where(models.Evaluation.session_id == sid))).scalar_one_or_none()
+        if not ev:
+            s.add(models.Evaluation(session_id=sid, status="pending"))
+        else:
+            ev.status = "pending"
+        await s.commit()
+    kick_evaluation(sid)
+    return {"ok": True}
+
+
+@app.get("/api/turns/{tid}/audio.wav", dependencies=[Depends(admin)])
+async def api_turn_audio(tid: str):
+    async with db.session() as s:
+        t = await s.get(models.Turn, tid)
+    if not t or not t.audio:
+        raise HTTPException(404)
+    return Response(pcm_to_wav(t.audio), media_type="audio/wav")
+
+
+@app.get("/api/ops/summary", dependencies=[Depends(admin)])
+async def api_ops():
+    deps = get_deps()
+    async with db.session() as s:
+        by_status = dict((await s.execute(select(models.Session.status, func.count()).group_by(models.Session.status))).all())
+        ev_status = dict((await s.execute(select(models.Evaluation.status, func.count()).group_by(models.Evaluation.status))).all())
+        recent = (await s.execute(select(models.TurnMetric).order_by(models.TurnMetric.created_at.desc()).limit(1000))).scalars().all()
+        reconnects = (await s.execute(select(func.coalesce(func.sum(models.Session.reconnects), 0)))).scalar()
+        recs: dict[str, int] = {}
+        for (r,) in (await s.execute(select(models.Evaluation.result).where(models.Evaluation.status == "done"))).all():
+            k = (r or {}).get("recommendation", "?")
+            recs[k] = recs.get(k, 0) + 1
+    stats = {}
+    for name, p in (("stt", deps.stt), ("tts", deps.tts)):
+        stats[name] = {"provider": type(p).__name__, **getattr(p, "stats", {})}
+    series = [round(m.first_audio_ms) for m in reversed(recent[:60]) if m.first_audio_ms > 0]
+    return {"live_now": len(deps.live), "sessions": by_status, "evaluations": ev_status, "recommendations": recs, "reconnects_total": reconnects,
+            "latency": summarize(list(recent)), "latency_series": series, "counters": dict(deps.counters), "providers": stats,
+            "llm": deps.llm.name, "stage_p95_ms": {"stt": pct([m.stt_ms for m in recent if m.stt_ms], .95), "llm_first": pct([m.llm_first_ms for m in recent if m.llm_first_ms], .95),
+                                                    "tts_first": pct([m.tts_first_ms for m in recent if m.tts_first_ms], .95)}}
+
+
+# --------------------------------------------------------------------------------------------- candidate
+class JoinIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+@app.get("/api/join/{slug}")
+async def api_join_info(slug: str):
+    async with db.session() as s:
+        iv = (await s.execute(select(models.Interview).where(models.Interview.slug == slug))).scalar_one_or_none()
+    if not iv:
+        raise HTTPException(404, "interview not found")
+    return {"title": iv.title, "duration_min": iv.duration_min, "language": iv.language}
+
+
+@app.post("/api/join/{slug}")
+async def api_join(slug: str, body: JoinIn):
+    async with db.session() as s:
+        iv = (await s.execute(select(models.Interview).where(models.Interview.slug == slug))).scalar_one_or_none()
+        if not iv:
+            raise HTTPException(404, "interview not found")
+        sess = models.Session(interview_id=iv.id, candidate_name=body.name.strip())
+        s.add(sess)
+        await s.commit()
+    return {"token": sess.token}
+
+
+@app.get("/api/s/{token}")
+async def api_session_public(token: str):
+    async with db.session() as s:
+        sess = (await s.execute(select(models.Session).where(models.Session.token == token).options(selectinload(models.Session.interview)))).scalar_one_or_none()
+    if not sess:
+        raise HTTPException(404)
+    iv = sess.interview
+    return {"status": sess.status, "name": sess.candidate_name, "title": iv.title, "duration_min": iv.duration_min, "language": iv.language,
+            "consented": sess.consent_at is not None, "consent": {"version": CONSENT_VERSION, "text": CONSENT_TEXT},
+            "remaining_s": max(0, round(iv.duration_min * 60 - sess.elapsed_s))}
+
+
+class ConsentIn(BaseModel):
+    agree: bool
+    version: str
+
+
+@app.post("/api/s/{token}/consent")
+async def api_consent(token: str, body: ConsentIn):
+    if not body.agree or body.version != CONSENT_VERSION:
+        raise HTTPException(400, "consent must be given to the current text")
+    async with db.session() as s:
+        sess = (await s.execute(select(models.Session).where(models.Session.token == token))).scalar_one_or_none()
+        if not sess:
+            raise HTTPException(404)
+        if sess.consent_at is None:
+            sess.consent_at, sess.consent_text_version = dt.datetime.now(dt.timezone.utc), CONSENT_VERSION
+            if sess.status == "created":
+                sess.status = "consented"
+            await s.commit()
+    return {"ok": True}
+
+
+@app.websocket("/ws/{token}")
+async def ws_endpoint(ws: WebSocket, token: str):
+    await ws.accept()
+    await LiveSession(ws, token, get_deps()).run()
+
+
+@app.get("/api/health")
+async def health():
+    d = get_deps()
+    return {"ok": True, "live": len(d.live), "llm": d.llm.name, "stt": type(d.stt).__name__, "tts": type(d.tts).__name__}

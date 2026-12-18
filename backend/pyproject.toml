@@ -1,0 +1,14 @@
+[project]
+name = "cadence-backend"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi", "uvicorn[standard]", "sqlalchemy[asyncio]", "aiosqlite", "asyncpg",
+  "httpx", "numpy", "langgraph", "pydantic-settings", "python-dotenv",
+]
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio"]
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

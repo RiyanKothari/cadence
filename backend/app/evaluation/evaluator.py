@@ -1,0 +1,174 @@
+"""Evidence-backed evaluation.
+
+The model reads the transcript and proposes scores with quotes. Code then decides what survives:
+  1. every quote must be found in the cited *candidate* turn (fuzzy for STT noise), or it is dropped;
+  2. a score above 1 with no verified quote is discarded ("unsupported"), so the model cannot assert what it cannot cite;
+  3. k independent samples are combined by median; disagreement lowers confidence and routes to a human;
+  4. the advance/reject recommendation is computed here from the numbers, never written by the model;
+  5. the evaluator sees words only: no name, voice, accent or audio.
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import statistics
+
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from .. import db, models
+from ..agent import prompts
+from ..providers.llm import LLM, LLMError
+from .evidence import VERIFIED, quote_support
+
+VERSION = "2"
+
+
+def _transcript(turns: list[models.Turn]) -> tuple[str, dict]:
+    lines, ids = [], {}
+    for t in turns:
+        if t.role == "ai":
+            heard = t.spoken_text if t.interrupted else t.text
+            if heard:
+                lines.append(f"[Interviewer] {heard}")
+        else:
+            ids[t.id] = t
+            lines.append(f"[turn_id={t.id}] <candidate>{t.text}</candidate>")
+    return "\n".join(lines), ids
+
+
+async def _one_sample(llm: LLM, interview: models.Interview, transcript: str, cands: list[dict], temperature: float) -> dict:
+    crit_txt = "\n".join(
+        f"- criterion_id={c['id']} | {c['name']}{' (MUST-HAVE)' if c['must_have'] else ''}: {c['description']}\n  anchors: " +
+        " | ".join(f"{k}={v}" for k, v in sorted(c['anchors'].items())) for c in interview.criteria)
+    user = f"Role: {interview.title}\n\nCriteria:\n{crit_txt}\n\nTranscript:\n{transcript}"
+    data = await llm.json("evaluate", prompts.EVAL_SYSTEM, user, temperature=temperature, max_tokens=1800,
+                          hint={"criteria": interview.criteria, "candidate_turns": cands})
+    return data if isinstance(data, dict) else {}
+
+
+def _verify(item: dict, cand_by_id: dict) -> tuple[list[dict], int]:
+    good, dropped = [], 0
+    for ev in item.get("evidence") or []:
+        t = cand_by_id.get(ev.get("turn_id"))
+        quote = (ev.get("quote") or "").strip()
+        if not t or not quote:
+            dropped += 1
+            continue
+        if quote_support(quote, t.text) >= VERIFIED:
+            good.append({"turn_id": t.id, "seq": t.seq, "quote": quote[:300], "start_s": round(t.started_s, 1), "verified": True})
+        else:
+            dropped += 1
+    return good, dropped
+
+
+def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: dict, state: dict, plan: list) -> tuple[list[dict], dict]:
+    skipped_crit = {p["criterion_id"] for p in plan if p["id"] in set(state.get("skipped", []))}
+    out, dropped_total, unsupported = [], 0, 0
+    for c in interview.criteria:
+        per_sample = []
+        for s in samples:
+            item = next((x for x in s if x.get("criterion_id") == c["id"]), None)
+            if not item:
+                per_sample.append((None, [], ""))
+                continue
+            ev, dropped = _verify(item, cand_by_id)
+            dropped_total += dropped
+            sc = item.get("score")
+            sc = int(sc) if isinstance(sc, (int, float)) and 1 <= sc <= 4 else None
+            if sc is not None and sc >= 2 and not ev:
+                sc, unsupported = None, unsupported + 1
+            per_sample.append((sc, ev, (item.get("rationale") or "")[:400]))
+        scores = [s for s, _, _ in per_sample if s is not None]
+        row = {"criterion_id": c["id"], "name": c["name"], "weight": c["weight"], "must_have": c["must_have"],
+               "score": None, "confidence": "low", "rationale": "", "evidence": [], "status": "insufficient"}
+        if c["id"] in skipped_crit and not scores:
+            row.update(status="not_reached", rationale="The interview ran out of time before this topic. This is not held against the candidate.")
+        elif len(scores) * 2 > len(samples) or (len(samples) == 1 and scores):
+            med = statistics.median(scores)
+            sc = int(round(med))
+            spread = max(scores) - min(scores)
+            seen, evidence = set(), []
+            for s, ev, _ in per_sample:
+                if s is not None and abs(s - med) <= 1:
+                    for e in ev:
+                        k = (e["turn_id"], e["quote"][:40])
+                        if k not in seen and len(evidence) < 3:
+                            seen.add(k)
+                            evidence.append(e)
+            conf = "high" if spread == 0 and evidence and len(scores) == len(samples) else "medium" if spread <= 1 and evidence else "low"
+            rat = next((r for s, _, r in per_sample if s is not None and abs(s - med) <= 1 and r), "")
+            row.update(score=sc, confidence=conf, rationale=rat, evidence=evidence, status="scored", spread=spread)
+        else:
+            row["rationale"] = "Not enough evidence in what was said to judge this criterion."
+            if unsupported:
+                row["status"] = "unsupported"
+                row["rationale"] = "The model proposed a score but could not support it with the candidate's own words, so it was discarded."
+        out.append(row)
+    return out, {"quotes_dropped": dropped_total, "scores_discarded_unsupported": unsupported}
+
+
+def recommend(rows: list[dict], cand_words: int, flags: list[str]) -> tuple[str, float | None, str, list[str]]:
+    scored = [r for r in rows if r["score"] is not None]
+    notes: list[str] = []
+    if cand_words < 60 or len(scored) * 2 < len(rows):
+        return "review", None, "low", ["Too little candidate speech or too few criteria with evidence to recommend either way. A person should look."]
+    wsum = sum(r["weight"] for r in scored)
+    overall = round(sum(r["score"] * r["weight"] for r in scored) / wsum, 2)
+    must = [r for r in rows if r["must_have"]]
+    conf = "high" if all(r["confidence"] == "high" for r in scored) else "low" if any(r["confidence"] == "low" for r in must + scored[:1]) else "medium"
+    rec = "review"
+    if any(r["must_have"] and r["score"] is None for r in rows):
+        notes.append("A must-have criterion has no evidence, so this cannot be auto-advanced.")
+    elif overall >= 3.0 and all(r["score"] >= 3 for r in must):
+        rec = "advance"
+    elif overall < 2.0 or any(r["score"] <= 1 for r in must):
+        rec = "reject"
+    if conf == "low" and rec != "review":
+        notes.append("Scores varied between independent evaluations, so the recommendation is downgraded to review.")
+        rec = "review"
+    if "manipulation_attempt" in flags and rec == "advance":
+        notes.append("The candidate tried to instruct the interviewer. That did not affect any score, but a person should confirm before advancing.")
+        rec = "review"
+    return rec, overall, conf, notes
+
+
+async def evaluate_session(session_id: str, llm: LLM, k: int = 3) -> dict:
+    async with db.session() as s:
+        sess = (await s.execute(select(models.Session).where(models.Session.id == session_id)
+                                .options(selectinload(models.Session.turns), selectinload(models.Session.interview)))).scalar_one()
+        interview, turns = sess.interview, list(sess.turns)
+        state, flags = dict(sess.agent_state or {}), list(sess.integrity_flags or [])
+    transcript, cand_by_id = _transcript(turns)
+    cands = [{"id": t.id, "text": t.text} for t in turns if t.role == "candidate"]
+    cand_words = sum(len(t["text"].split()) for t in cands)
+    samples: list[list[dict]] = []
+    summary, model_concerns = "", []
+    if cands:
+        temps = [0.1, 0.4, 0.4][:k] if k > 1 else [0.1]
+        res = await asyncio.gather(*[_one_sample(llm, interview, transcript, cands, t) for t in temps], return_exceptions=True)
+        ok = [r for r in res if isinstance(r, dict)]
+        if not ok:
+            raise LLMError(str([r for r in res if isinstance(r, Exception)][:1]))
+        samples = [r.get("criteria", []) for r in ok]
+        summary = str(ok[0].get("summary") or "")[:600]
+        model_concerns = [str(c)[:300] for c in (ok[0].get("concerns") or []) if isinstance(c, str)][:4]
+    rows, qa = combine(interview, samples or [[]], cand_by_id, state, interview.plan)
+    rec, overall, conf, notes = recommend(rows, cand_words, flags)
+    concerns: list[str] = list(notes) + model_concerns
+    if flags:
+        concerns.append("Integrity: the candidate tried to give the interviewer instructions or ask for a score. It was ignored and never affected scoring.")
+    result = {
+        "version": VERSION, "recommendation": rec, "overall": overall, "confidence": conf, "criteria": rows,
+        "concerns": concerns, "summary": summary, "candidate_words": cand_words, "samples": len(samples),
+        "model": llm.name, "quality_checks": qa, "blind": ["name", "voice", "accent", "audio"],
+        "skipped_topics": state.get("skipped", []), "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }
+    async with db.session() as s:
+        ev = (await s.execute(select(models.Evaluation).where(models.Evaluation.session_id == session_id))).scalar_one_or_none()
+        if not ev:
+            ev = models.Evaluation(session_id=session_id)
+            s.add(ev)
+        ev.status, ev.result = "done", result
+        await s.commit()
+    return result

@@ -1,0 +1,9 @@
+.env
+*.db
+__pycache__/
+.venv/
+node_modules/
+.next/
+.cache/
+*.log
+.pytest_cache/
