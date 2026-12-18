@@ -93,3 +93,14 @@ async def test_a_criterion_every_sample_left_out_is_asked_again():
                              spoken_text="", interrupted=False, assessment={}, topic_id="", act="", duration_s=5, started_s=3.0)]
     res = await evaluator.score(Forgetful(), iv, turns, {}, [], k=3)
     assert {r["name"]: r["score"] for r in res["criteria"]} == {"Depth": 3, "Ownership": 3} and len(calls) == 6
+
+
+def test_a_unanimous_one_is_confident_and_rejects():
+    from app.evaluation.evaluator import combine, recommend
+    from types import SimpleNamespace
+    crit = [{"id": "c1", "name": "Depth", "weight": 3, "must_have": True}, {"id": "c2", "name": "Ownership", "weight": 2, "must_have": False}]
+    iv = SimpleNamespace(criteria=crit)
+    samples = [[{"criterion_id": "c1", "score": 1, "evidence": []}, {"criterion_id": "c2", "score": 1, "evidence": []}]] * 3
+    rows, _ = combine(iv, samples, {}, {}, [])
+    assert all(r["confidence"] == "high" for r in rows)
+    assert recommend(rows, 300, [])[0] == "reject"

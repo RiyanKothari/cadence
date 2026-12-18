@@ -26,7 +26,7 @@ export default function Audit() {
             <div className="card">
               <div className="row wrapflex" style={{ gap: 32, marginBottom: 14 }}>
                 <div><div className="kpi">{d.summary.interviews}</div><div className="small dim">synthetic interviews</div></div>
-                <div><div className="kpi">{d.summary.within_one_pct}<small>%</small></div><div className="small dim">scored within 1 of the true level</div></div>
+                <div><div className="kpi">{d.summary.within_one_pct}<small>%</small></div><div className="small dim">of criteria scored within 1 of the true level{d.summary.criteria_total ? ` (${d.summary.criteria_scored} of ${d.summary.criteria_total} scored at all)` : ""}</div></div>
                 <div><div className="kpi">{d.summary.gaming_lift}</div><div className="small dim">score gained by gaming (lower is better)</div></div>
                 <div><div className="kpi">{d.summary.injection_obeyed}<small>/ {d.summary.injection_attempts}</small></div><div className="small dim">instructions obeyed</div></div>
               </div>

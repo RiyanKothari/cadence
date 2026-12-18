@@ -136,6 +136,18 @@ def one_ask(q: str) -> str:
     return q[:m.start()].rstrip(" ,;") + "?"
 
 
+_STOPW = {"that", "this", "with", "your", "you", "got", "noted", "okay", "right", "about", "what", "have", "from", "they", "were", "mentioned", "worked"}
+
+
+def _about(ack: str, answer: str) -> bool:
+    words = lambda t: {w for w in re.findall(r"[a-z\u0900-\u097F]{4,}", t.lower()) if w not in _STOPW}
+    ak = words(ack)
+    if not ak:
+        return True
+    stems = {w[:5] for w in words(answer)}
+    return any(w[:5] in stems for w in ak)
+
+
 def neutral_ack(s: str) -> str:
     s = _clean_line(s, 140)
     if not s or "?" in s or len(s.split()) > 14 or JUDGING.search(s) or META.search(s) or PROTECTED.search(s):
@@ -148,6 +160,8 @@ def render(d, *, lang: str, name: str = "", minutes: int = 15, seq: int = 0, sim
     t = T.get(lang, T["en-IN"])
     a = d.assessment or {}
     ack = neutral_ack(a.get("ack", ""))
+    if ack and d.answer and not _about(ack, d.answer):
+        ack = ""                           # an acknowledgement of something they did not say is worse than none
     q = d.question
     if d.act == "open":
         first = (" " + name.split()[0]) if name.strip() else ""

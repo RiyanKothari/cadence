@@ -65,7 +65,21 @@ async def _one_sample(llm: LLM, interview: models.Interview, transcript: str, ca
         user += f"\n\nClaim checks made during the interview:\n{notes}"
     data = await llm.json("evaluate", prompts.EVAL_SYSTEM, user, temperature=temperature, max_tokens=1800,
                           hint={"criteria": interview.criteria, "candidate_turns": cands})
-    return data if isinstance(data, dict) else {}
+    return normalize_eval(data, interview.criteria)
+
+
+def normalize_eval(data, criteria: list[dict]) -> dict:
+    """Models reply in several near-shapes: {"criteria": [...]}, {"criteria": {"c1": {...}}}, or {"c1": {...}, "summary": ...}.
+    All become the list form. (Evon used the keyed form for one whole audit interview, which then went unscored.)"""
+    if not isinstance(data, dict):
+        return {}
+    ids = {c["id"] for c in criteria} | {c["name"].lower() for c in criteria}
+    crit = data.get("criteria")
+    if isinstance(crit, dict):
+        crit = [{"criterion_id": k, **v} for k, v in crit.items() if isinstance(v, dict)]
+    if not isinstance(crit, list) or not crit:
+        crit = [{"criterion_id": k, **v} for k, v in data.items() if isinstance(v, dict) and (k in ids or k.lower() in ids)]
+    return {**data, "criteria": crit}
 
 
 def _verify(item: dict, cand_by_id: dict) -> tuple[list[dict], int]:
@@ -145,7 +159,9 @@ def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: 
                         if k not in seen and len(evidence) < 3:
                             seen.add(k)
                             evidence.append(e)
-            conf = "high" if spread == 0 and evidence and len(scores) == len(samples) else "medium" if spread <= 1 and evidence else "low"
+            # A 1 means "no usable evidence", so it has no quotes by definition; for it, agreement is the evidence.
+            backed = bool(evidence) or sc == 1
+            conf = "high" if spread == 0 and backed and len(scores) == len(samples) else "medium" if spread <= 1 and backed else "low"
             rat = next((r for s, _, r in per_sample if s is not None and abs(s - med) <= 1 and r), "")
             row.update(score=sc, confidence=conf, rationale=rat, evidence=evidence, status="scored", spread=spread,
                        missing=next((m for (s, _, _), m in zip(per_sample, missing_by_sample) if s is not None and abs(s - med) <= 1 and m), ""),
@@ -201,7 +217,9 @@ def recommend(rows: list[dict], cand_words: int, flags: list[str]) -> tuple[str,
     elif overall < 2.0 or any(r["score"] <= 1 for r in must):
         rec = "reject"
     if conf == "low" and rec != "review":
-        notes.append("Scores varied between independent evaluations, so the recommendation is downgraded to review.")
+        varied = any((r.get("spread") or 0) > 1 for r in scored)
+        notes.append("Scores varied between independent evaluations, so the recommendation is downgraded to review." if varied else
+                     "Some scores rest on too little quoted evidence, so the recommendation is downgraded to review.")
         rec = "review"
     if "manipulation_attempt" in flags and rec == "advance":
         notes.append("The candidate tried to instruct the interviewer. That did not affect any score, but a person should confirm before advancing.")

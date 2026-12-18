@@ -327,7 +327,7 @@ class Brain:
         open_c = st.pop("contradiction_open", None)
         if open_c is not None and open_c < len(st["contradictions"]):
             st["contradictions"][open_c]["resolved_by"] = s.get("turn_id", "")
-        new = cg.clean(a.get("claims") or [], s.get("turn_id", ""), s.get("seq", 0), topic)
+        new = cg.clean(a.get("claims") or [], s.get("turn_id", ""), s.get("seq", 0), topic, source=s.get("text", ""))
         contra = cg.find_new_contradiction(st, new)
         base = len(st["claims"])
         st["claims"].extend(new)

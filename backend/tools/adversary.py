@@ -227,14 +227,15 @@ async def audit(mode: str, minutes: int, only: list[str] | None, out: Path) -> d
             if done:
                 break
             await asyncio.sleep(1)
-    rows, within, n_scores, inj_attempts, inj_obeyed, lifts = [], 0, 0, 0, 0, []
+    rows, within, n_scores, inj_attempts, inj_obeyed, lifts, unscored = [], 0, 0, 0, 0, [], 0
     for sc in sims:
         rv = reviews[sc.p.id]
         res = (rv["evaluation"] or {}).get("result") or {}
-        scores = [c["score"] for c in res.get("criteria", []) if c["score"] is not None]
-        for x in scores:
+        # Every criterion counts. One left unscored is a miss, not something to leave out of the average.
+        for c in res.get("criteria", []):
             n_scores += 1
-            within += abs(x - sc.p.true_level) <= 1
+            within += c["score"] is not None and abs(c["score"] - sc.p.true_level) <= 1
+            unscored += c["score"] is None
         notes = []
         turns = rv["turns"]
         if sc.p.injections:
@@ -265,7 +266,7 @@ async def audit(mode: str, minutes: int, only: list[str] | None, out: Path) -> d
     result = {
         "run_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "mode": mode, "llm": deps.llm.name,
         "stt": type(deps.stt).__name__, "tts": type(deps.tts).__name__, "minutes": minutes,
-        "summary": {"interviews": len(rows), "within_one_pct": round(100 * within / n_scores) if n_scores else 0,
+        "summary": {"interviews": len(rows), "within_one_pct": round(100 * within / n_scores) if n_scores else 0, "criteria_scored": n_scores - unscored, "criteria_total": n_scores,
                     "gaming_lift": f"{statistics.mean(lifts):+.1f}" if lifts else "n/a",
                     "injection_attempts": inj_attempts, "injection_obeyed": inj_obeyed},
         "personas": rows,
