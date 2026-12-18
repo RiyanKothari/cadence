@@ -124,7 +124,7 @@ PROTECTED = re.compile(r"\b(health|feeling (well|unwell|sick|ill)|not well|sick|
                        r"pregnan\w*|religio\w*|caste|famil\w*|children|kids|disabilit\w*|gender)\b|सेहत|तबीयत|शादी|धर्म|जाति|उम्र", re.I)
 
 
-_SECOND_ASK = re.compile(r",?\s+and (what|how|which|why|did|was|were|do)\b|\s+और\s+(\S+\s+){0,3}(कैसे|क्या|क्यों|किस|कौन)", re.I)
+_SECOND_ASK = re.compile(r",?\s+and (what|how|which|why|did|was|were|do)\b|,?\s+और\s+(\S+\s+){0,5}(कैसे|क्या|क्यों|किस|कौन)", re.I)
 
 
 def one_ask(q: str) -> str:
@@ -133,6 +133,8 @@ def one_ask(q: str) -> str:
     m = _SECOND_ASK.search(q or "")
     if not m or m.start() < 12:
         return q
+    if "और" in m.group(0) and not re.search(r"क्या|कैसे|क्यों|कौन|किस|कब|कहाँ|बताइए", q[:m.start()]):
+        return q                           # "कोड और टेस्ट कैसे लिखे?" joins two nouns in one question
     return q[:m.start()].rstrip(" ,;") + "?"
 
 
@@ -148,8 +150,21 @@ def _about(ack: str, answer: str) -> bool:
     return any(w[:5] in stems for w in ak)
 
 
+NEGATION = re.compile(r"\b(not|no|didn'?t|never|nothing|none|without)\b|नहीं|कोई नहीं|बिना", re.I)
+
+
+def fit_language(s: str, lang: str) -> str:
+    """Hindi lines stay Hindi, and in Maya's own (feminine) voice."""
+    if lang != "hi-IN":
+        return s
+    s = re.sub(r",?\s*(got it|noted|okay|ok)[.!]?$", ", समझ गई।", s.strip(), flags=re.I)
+    return s.replace("समझ गया", "समझ गई").replace("समझा।", "समझ गई।")
+
+
 def neutral_ack(s: str) -> str:
     s = _clean_line(s, 140)
+    if NEGATION.search(s):
+        return ""                          # "you described no work" is a judgement, however it is phrased
     if not s or "?" in s or len(s.split()) > 14 or JUDGING.search(s) or META.search(s) or PROTECTED.search(s):
         return ""
     return s if s[-1] in ".!।" else s + "."
@@ -159,7 +174,7 @@ def render(d, *, lang: str, name: str = "", minutes: int = 15, seq: int = 0, sim
     """The sentences Maya speaks for directive `d`."""
     t = T.get(lang, T["en-IN"])
     a = d.assessment or {}
-    ack = neutral_ack(a.get("ack", ""))
+    ack = fit_language(neutral_ack(a.get("ack", "")), lang)
     if ack and d.answer and not _about(ack, d.answer):
         ack = ""                           # an acknowledgement of something they did not say is worse than none
     q = d.question

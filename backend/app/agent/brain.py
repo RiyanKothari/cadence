@@ -39,7 +39,8 @@ CLARIFY = re.compile(
 STOP = re.compile(
     r"\b(stop|end|finish|quit|leave|pause) (the |this )?(interview|call|conversation|session)\b|\b(want|like|need|have) to (stop|quit|leave|end)( (here|now|this))?\b|"
     r"\bcan we (stop|end)\b|\bi('?m| am) (done|out)\b|\bi (give up|quit)\b|let'?s stop|"
-    r"\b(band|khatam) (karo|kar do|karte hain)|ruk(o|na hai)|रोक (दो|दीजिए)|बंद (करो|कीजिए)|ख़त्म (करो|कीजिए)", re.I)
+    r"\b(band|khatam|rok) (karo|kar do|karte hain|karna chahta|karna chahti|dijiye)|ruk(o|na hai)|"
+    r"(रोक|बंद|ख़त्म|खत्म)\s*(दो|दीजिए|करो|कीजिए|करना चाह|करना है|ना चाह)|रोकना चाह|यहीं रुक", re.I)
 # A question about the job itself ("is it remote?"): it gets a real answer at the end, never a follow-up now.
 ROLE_Q = re.compile(r"\b(remote|hybrid|on-?site|in (the )?office|work from home|wfh|salary|stipend|pay|ctc|compensation|location|based|"
                     r"notice period|joining|start date|relocat|team size|timings?|shift|next round|next steps?)\b[^?]*\?", re.I)

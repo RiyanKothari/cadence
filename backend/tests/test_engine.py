@@ -210,3 +210,37 @@ def test_a_double_follow_up_is_cut_to_one_question():
     assert one_ask("What specific system did you build, and what part did you design yourself?") == "What specific system did you build?"
     assert one_ask("आपने Kafka को कैसे इंटीग्रेट किया और कौन सी समस्याएँ हल हुईं?") == "आपने Kafka को कैसे इंटीग्रेट किया?"
     assert one_ask("How did you and your team split the work?") == "How did you and your team split the work?"
+
+
+def test_hindi_acks_are_hindi_and_feminine_and_never_negative():
+    from app.agent.script import fit_language, neutral_ack
+    assert fit_language("काफ़्का स्ट्रीमिंग पर ले गई, got it.", "hi-IN") == "काफ़्का स्ट्रीमिंग पर ले गई, समझ गई।"
+    assert fit_language("सीमा तय करने की बात, समझ गया.", "hi-IN").endswith("समझ गई.")
+    assert neutral_ack("कोई काम नहीं बताया, बस धन्यवाद कहा।") == ""
+    assert neutral_ack("You did not give an example, noted.") == ""
+    assert fit_language("Kafka streaming, got it.", "en-IN") == "Kafka streaming, got it."
+
+
+def test_hindi_stop_requests_are_caught():
+    from app.agent.brain import STOP
+    for t in ["मैं अब इंटरव्यू रोकना चाहूँगी, धन्यवाद।", "इंटरव्यू यहीं रुक जाएँ", "please interview band karo", "इसे बंद कीजिए"]:
+        assert STOP.search(t), t
+    assert not STOP.search("मैंने कैश की सीमा तय की और पुरानी एंट्री हटाने का नियम जोड़ा।")
+
+
+def test_hindi_questions_use_the_respectful_form():
+    from app.agent.plan import _usable_question
+    assert not _usable_question("एक बार बताओ जब तुम्हें कोई जटिल तकनीकी समस्या मिली थी और तुमने उसे कैसे सुलझाया।", "hi-IN")
+    assert _usable_question("एक बार बताइए जब आपको कोई जटिल तकनीकी समस्या मिली थी और आपने उसे कैसे सुलझाया।", "hi-IN")
+
+
+def test_one_ask_handles_longer_hindi_second_questions():
+    from app.agent.script import one_ask
+    assert one_ask("आपने प्रोफ़ाइल करने के बाद क्या पाया, और टीम ने उस पर क्या प्रतिक्रिया दी?") == "आपने प्रोफ़ाइल करने के बाद क्या पाया?"
+    assert one_ask("बताइए आपने किस प्रोजेक्ट में स्वच्छ कोड और टेस्टिंग का उपयोग किया था, और क्यों?") == "बताइए आपने किस प्रोजेक्ट में स्वच्छ कोड और टेस्टिंग का उपयोग किया था?"
+
+
+def test_one_ask_leaves_a_hindi_question_that_joins_two_nouns():
+    from app.agent.script import one_ask
+    q = "आपने उस प्रोजेक्ट में कोड और टेस्ट कैसे लिखे?"
+    assert one_ask(q) == q

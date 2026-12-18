@@ -58,6 +58,8 @@ def _usable_question(q: str, language: str) -> bool:
         latin = len(re.findall(r"[A-Za-z]", q))
         if deva < 2 * latin + 5:           # mostly Devanagari: Timbre's Hindi voice cannot read romanised Hinglish well
             return False
+        if re.search(r"तुम|बताओ|करो\b|सोचो", q):
+            return False                   # an interviewer addresses a candidate as आप, never तुम
     return not re.search(r"\b(age|married|religion|caste|pregnan\w*|gender|disabilit\w*)\b", q, re.I)
 
 
@@ -101,7 +103,8 @@ async def build_plan(llm: LLM, title: str, jd: str, language: str, duration_min:
     plan = []
     for c in criteria:
         q = by_c.get(c["id"]) or {}
-        question = str(q.get("question") or "").strip() or _template(c, language)
+        from .script import one_ask
+        question = one_ask(str(q.get("question") or "").strip()) or _template(c, language)
         simple = str(q.get("simple") or "").strip()
         if not _usable_question(simple, language):
             simple = question
