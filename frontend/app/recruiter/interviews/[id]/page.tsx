@@ -12,15 +12,17 @@ export default function InterviewPage() {
   const [edit, setEdit] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState(false);
   const [facts, setFacts] = useState<string | null>(null);
+  const [resumeMode, setResumeMode] = useState<string | null>(null);
   const load = () => api(`/api/interviews/${id}`, { admin: true }).then(setIv);
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [id]);
   if (!iv) return <><Nav /><Gate><div className="wrap page-head"><p>Loading the interview…</p></div></Gate></>;
   const link = typeof window !== "undefined" ? `${location.origin}/i/${iv.slug}` : "";
   const cmap = Object.fromEntries(iv.criteria.map((c: any) => [c.id, c]));
   async function save() {
-    await api(`/api/interviews/${id}`, { method: "PATCH", admin: true, body: JSON.stringify({ questions: edit, ...(facts !== null ? { role_facts: facts } : {}) }) });
+    await api(`/api/interviews/${id}`, { method: "PATCH", admin: true, body: JSON.stringify({ questions: edit, ...(facts !== null ? { role_facts: facts } : {}), ...(resumeMode !== null ? { resume_mode: resumeMode } : {}) }) });
     setEdit({});
     setFacts(null);
+    setResumeMode(null);
     load();
   }
   return (
@@ -30,7 +32,7 @@ export default function InterviewPage() {
         <main className="wrap stack" style={{ paddingBottom: 56 }}>
           <div className="page-head">
             <h1 style={{ fontSize: 36 }}>{iv.title}</h1>
-            <p className="small">{iv.language === "hi-IN" ? "Hindi or Hinglish" : "English"} · {iv.duration_min} minutes · {iv.criteria.length} criteria</p>
+            <p className="small">{iv.language === "hi-IN" ? "Hindi or Hinglish" : "English"} · {iv.duration_min} minutes · {iv.criteria.length} criteria · {{ off: "no resumes", optional: "resumes optional, questions tailored", required: "resume required, questions tailored" }[iv.resume_mode as string] || "resumes optional"}</p>
           </div>
           <div className="card row between wrapflex">
             <div><label style={{ marginBottom: 2 }}>Link to send candidates</label><div style={{ fontSize: 16, fontWeight: 600 }}>{link}</div></div>
@@ -82,7 +84,16 @@ export default function InterviewPage() {
                 <textarea id="facts" value={facts ?? iv.role_facts ?? ""} onChange={(e) => setFacts(e.target.value)} placeholder={"One fact per line, e.g.\nThe role is hybrid, three days a week in Bengaluru."} />
                 <div className="hint">Candidates can ask about the role at the end. Maya answers only with these lines; anything else is passed to you.</div>
               </div>
-              {(Object.keys(edit).length > 0 || facts !== null) && <button className="btn primary" onClick={save}>Save changes</button>}
+              <div>
+                <label htmlFor="resume-mode">Candidate resumes</label>
+                <select id="resume-mode" value={resumeMode ?? iv.resume_mode ?? "optional"} onChange={(e) => setResumeMode(e.target.value)} style={{ maxWidth: 420 }}>
+                  <option value="optional">Ask for a resume and tailor questions to it (optional)</option>
+                  <option value="required">Require a resume and tailor questions to it</option>
+                  <option value="off">Don&apos;t ask for a resume</option>
+                </select>
+                <div className="hint">Applies to candidates who join from now on. Tailoring changes only the example a question is about, never the criteria or rubric.</div>
+              </div>
+              {(Object.keys(edit).length > 0 || facts !== null || resumeMode !== null) && <button className="btn primary" onClick={save}>Save changes</button>}
             </div>
           </div>
         </main>

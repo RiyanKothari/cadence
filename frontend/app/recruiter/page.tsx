@@ -40,11 +40,11 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
       <div className="grid g3">
         <div style={{ gridColumn: "span 2" }}><label htmlFor="role">Role</label><input id="role" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Backend Engineer Intern" /></div>
         <div className="grid g2">
-          <div><label>Language</label><select value={lang} onChange={(e) => setLang(e.target.value)}><option value="en-IN">English</option><option value="hi-IN">Hindi / Hinglish</option></select></div>
-          <div><label>Minutes</label><input type="number" min={5} max={45} value={dur} onChange={(e) => setDur(+e.target.value)} /></div>
+          <div><label htmlFor="lang">Language</label><select id="lang" value={lang} onChange={(e) => setLang(e.target.value)}><option value="en-IN">English</option><option value="hi-IN">Hindi / Hinglish</option></select></div>
+          <div><label htmlFor="minutes">Minutes</label><input id="minutes" type="number" min={5} max={45} value={dur} onChange={(e) => setDur(+e.target.value)} /></div>
         </div>
       </div>
-      <div><label>Job description (optional, used to suggest criteria and questions)</label><textarea value={jd} onChange={(e) => setJd(e.target.value)} /></div>
+      <div><label htmlFor="jd">Job description (optional, used to suggest criteria and questions)</label><textarea id="jd" value={jd} onChange={(e) => setJd(e.target.value)} /></div>
       <div>
         <label htmlFor="resume-mode">Candidate resumes</label>
         <select id="resume-mode" value={resumeMode} onChange={(e) => setResumeMode(e.target.value)} style={{ maxWidth: 420 }}>
@@ -54,8 +54,8 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
         </select>
         <div className="hint">Tailoring changes only the example each question is about. The criteria, rubric and difficulty stay the same for every candidate.</div>
       </div>
-      <div><label>Role facts Maya may share (optional, one per line)</label>
-        <textarea value={facts} onChange={(e) => setFacts(e.target.value)} placeholder={"The role is hybrid, three days a week in the Bengaluru office.\nShortlisted candidates have one live technical round within a week."} />
+      <div><label htmlFor="facts">Role facts Maya may share (optional, one per line)</label>
+        <textarea id="facts" value={facts} onChange={(e) => setFacts(e.target.value)} placeholder={"The role is hybrid, three days a week in the Bengaluru office.\nShortlisted candidates have one live technical round within a week."} />
         <div className="hint">At the end, candidates can ask about the role. Maya answers only with these lines, word for word; anything else (and pay, unless you list it) is passed to you rather than guessed.</div></div>
       <div className="row between">
         <label style={{ margin: 0 }}>Evaluation criteria</label>
@@ -66,9 +66,9 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
       </div>
       {crit.map((c, i) => (
         <div key={i} className="grid" style={{ gridTemplateColumns: "1.2fr 2fr 112px 112px 80px", alignItems: "center" }}>
-          <input value={c.name} onChange={(e) => set(i, "name", e.target.value)} placeholder="Criterion" />
-          <input value={c.description} onChange={(e) => set(i, "description", e.target.value)} placeholder="What good looks like" />
-          <select value={c.weight} onChange={(e) => set(i, "weight", +e.target.value)}>{[1, 2, 3, 4, 5].map((w) => <option key={w} value={w}>weight {w}</option>)}</select>
+          <input aria-label={`Criterion ${i + 1} name`} value={c.name} onChange={(e) => set(i, "name", e.target.value)} placeholder="Criterion" />
+          <input aria-label={`Criterion ${i + 1}: what good looks like`} value={c.description} onChange={(e) => set(i, "description", e.target.value)} placeholder="What good looks like" />
+          <select aria-label={`Criterion ${i + 1} weight`} value={c.weight} onChange={(e) => set(i, "weight", +e.target.value)}>{[1, 2, 3, 4, 5].map((w) => <option key={w} value={w}>weight {w}</option>)}</select>
           <label className="check small"><input type="checkbox" checked={c.must_have} onChange={(e) => set(i, "must_have", e.target.checked)} /> must-have</label>
           <button className="btn sm ghost" aria-label={`Remove ${c.name || "criterion"}`} onClick={() => setCrit(crit.filter((_, j) => j !== i))}>Remove</button>
         </div>

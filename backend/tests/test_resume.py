@@ -186,3 +186,13 @@ def test_second_person_grammar():
 
 def test_words_ignore_trailing_full_stops():
     assert rz._words("a system you designed. Built with next.js.") >= {"designed", "next.js", "system"}
+
+
+async def test_a_required_resume_is_enforced_by_the_server(server):
+    async with httpx.AsyncClient(base_url=f"http://{server}") as h:
+        iv = (await h.post("/api/interviews", json={"title": "Backend Engineer", "duration_min": 10, "resume_mode": "required"})).json()
+        tok = (await h.post(f"/api/join/{iv['slug']}", json={"name": "Asha"})).json()["token"]
+        v = (await h.get(f"/api/s/{tok}")).json()["consent"]["version"]
+        assert (await h.post(f"/api/s/{tok}/consent", json={"agree": True, "version": v})).status_code == 409
+        await h.post(f"/api/s/{tok}/resume", data={"text": RESUME})
+        assert (await h.post(f"/api/s/{tok}/consent", json={"agree": True, "version": v})).status_code == 200

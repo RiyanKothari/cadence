@@ -470,9 +470,12 @@ async def api_consent(token: str, body: ConsentIn):
     if not body.agree or body.version != CONSENT_VERSION:
         raise HTTPException(400, "consent must be given to the current text")
     async with db.session() as s:
-        sess = (await s.execute(select(models.Session).where(models.Session.token == token))).scalar_one_or_none()
+        sess = (await s.execute(select(models.Session).where(models.Session.token == token)
+                                .options(selectinload(models.Session.interview)))).scalar_one_or_none()
         if not sess:
             raise HTTPException(404)
+        if (sess.interview.resume_mode or "optional") == "required" and not sess.resume_text:
+            raise HTTPException(409, "This interview asks for a resume first.")
         if sess.consent_at is None:
             sess.consent_at, sess.consent_text_version = dt.datetime.now(dt.timezone.utc), CONSENT_VERSION
             if sess.status == "created":

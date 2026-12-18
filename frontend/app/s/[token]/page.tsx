@@ -7,6 +7,7 @@ import VoiceLine from "@/components/VoiceLine";
 import Tape, { Seg, TapeKey } from "@/components/Tape";
 import Brand from "@/components/Brand";
 import Receipt from "@/components/Receipt";
+import ResumeStep from "@/components/ResumeStep";
 
 type Stage = "loading" | "consent" | "check" | "live" | "done" | "error";
 
@@ -113,6 +114,16 @@ export default function Room() {
         <Brand />
         <h1 style={{ fontSize: 36, marginTop: 28 }}>This interview link isn&apos;t working.</h1>
         <p style={{ marginTop: 12 }}>It may have been mistyped, or the interview may have been removed. Please use the link from your invitation, or contact the person who sent it.</p>
+      </main>
+    );
+
+  if (stage === "consent" && s.resume_mode === "required" && !s.resume_status)
+    return (   // a resume is required and none was given (the link was opened directly, not from the join page)
+      <main className="narrow" style={{ paddingTop: "7vh", paddingBottom: 64 }}>
+        <Brand />
+        <div style={{ marginTop: 28 }}>
+          <ResumeStep token={token} required onDone={() => api(`/api/s/${token}`).then((d) => setS(d))} />
+        </div>
       </main>
     );
 
