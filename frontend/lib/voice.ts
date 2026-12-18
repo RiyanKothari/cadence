@@ -276,7 +276,7 @@ export class VoiceClient {
     cancelAnimationFrame(this.rafId);
     if (close) this.ws?.close();
     this.mic?.getTracks().forEach((t) => t.stop());
-    setTimeout(() => this.ctx?.close(), 1500);
+    setTimeout(() => { if (this.ctx && this.ctx.state !== "closed") this.ctx.close().catch(() => {}); }, 1500);
   }
 }
 
@@ -297,5 +297,5 @@ export async function micCheck(onLevel: (l: number) => void): Promise<() => void
     id = requestAnimationFrame(tick);
   };
   tick();
-  return () => { cancelAnimationFrame(id); stream.getTracks().forEach((t) => t.stop()); ctx.close(); };
+  return () => { cancelAnimationFrame(id); stream.getTracks().forEach((t) => t.stop()); if (ctx.state !== "closed") ctx.close().catch(() => {}); };
 }

@@ -23,8 +23,8 @@ export default function ClaimMap({ claims, contradictions, onPick }: { claims: a
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto" }}>
       {keys.map((k) => (
         <g key={k}>
-          <line x1={left - 6} x2={W - 10} y1={y(k)} y2={y(k)} stroke="#262b38" strokeDasharray="2 4" />
-          <text x={left - 14} y={y(k) + 4} textAnchor="end" fontSize="12" fill="#9aa1b2">{LABEL[k] || k}</text>
+          <line x1={left - 6} x2={W - 10} y1={y(k)} y2={y(k)} stroke="#DCD5C7" strokeDasharray="2 4" />
+          <text x={left - 14} y={y(k) + 4} textAnchor="end" fontSize="12" fill="#6A6457">{LABEL[k] || k}</text>
         </g>
       ))}
       {contradictions?.map((k, i) => {
@@ -35,21 +35,21 @@ export default function ClaimMap({ claims, contradictions, onPick }: { claims: a
         const my = 2 * depth - (a.cy + b.cy) / 2;
         return (
           <g key={i}>
-            <path d={`M${a.cx},${a.cy + 11} Q${mx},${my} ${b.cx},${b.cy + 11}`} stroke="#ff6b6b" strokeWidth="1.6" fill="none" strokeDasharray={k.resolved_by ? "0" : "5 4"} />
-            <text x={mx} y={depth + 14} textAnchor="middle" fontSize="11" fill="#ff9b9b" style={{ paintOrder: "stroke" }} stroke="#12151d" strokeWidth="4">
+            <path d={`M${a.cx},${a.cy + 11} Q${mx},${my} ${b.cx},${b.cy + 11}`} stroke="#B0261C" strokeWidth="1.6" fill="none" strokeDasharray={k.resolved_by ? "0" : "5 4"} />
+            <text x={mx} y={depth + 14} textAnchor="middle" fontSize="11" fill="#B0261C" style={{ paintOrder: "stroke" }} stroke="#FCFAF6" strokeWidth="4">
               {k.resolved_by ? `conflict ${i + 1} · asked & answered` : `conflict ${i + 1}`}</text>
           </g>
         );
       })}
       {claims.map((c, i) => {
         const { cx, cy } = pos[i];
-        const ring = c.confirmed === "confirmed" ? "#4fd1a1" : c.confirmed === "corrected" ? "#f3a95b" : "#3a4152";
+        const ring = c.confirmed === "confirmed" ? "#2B6A3D" : c.confirmed === "corrected" ? "#8A5A00" : "#CBC3B3";
         return (
           <g key={i} style={{ cursor: "pointer" }} onClick={() => onPick?.(c.turn_id)}>
             <title>{`${c.value}${c.project ? ` (${c.project})` : ""}\n"${c.quote}"${c.confirmed ? `\nread-back: ${c.confirmed}` : ""}`}</title>
-            <circle cx={cx} cy={cy} r="11" fill="#1b1f2a" stroke={ring} strokeWidth="2.5" />
-            <circle cx={cx} cy={cy} r="4" fill={ring === "#3a4152" ? "#74a7ff" : ring} />
-            <text x={cx} y={cy - 16} textAnchor="middle" fontSize="11" fill="#eef0f5">{c.value.length > 18 ? c.value.slice(0, 17) + "…" : c.value}</text>
+            <circle cx={cx} cy={cy} r="11" fill="#FCFAF6" stroke={ring} strokeWidth="2.5" />
+            <circle cx={cx} cy={cy} r="4" fill={ring === "#CBC3B3" ? "#0B6477" : ring} />
+            <text x={cx} y={cy - 16} textAnchor="middle" fontSize="11" fill="#1C1A16">{c.value.length > 18 ? c.value.slice(0, 17) + "…" : c.value}</text>
           </g>
         );
       })}

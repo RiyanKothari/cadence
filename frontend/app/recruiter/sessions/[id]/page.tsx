@@ -4,12 +4,16 @@ import { useParams } from "next/navigation";
 import Nav from "@/components/Nav";
 import Gate from "@/components/Gate";
 import ClaimMap from "@/components/ClaimMap";
+import Tape, { Pin, Seg, TapeKey } from "@/components/Tape";
 import { API, adminKey, api, fmtTime } from "@/lib/api";
 
 const ACT: Record<string, string> = {
   open: "opening", next: "new topic", probe: "follow-up", clarify: "rephrased", redirect: "redirect", wrap: "close", nudge: "nudge",
   resume: "resumed after drop", empty: "didn't catch", readback: "read-back", contradiction: "conflict check", continue: "continued after 'mm-hm'", unclear: "asked to repeat (audio)", qa_invite: "invited questions", qa_answer: "answered their question", human_ack: "human requested", skip_audio: "moved on (no audio)",
 };
+const Play = ({ on }: { on: boolean }) => (
+  <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true">{on ? <path d="M1 1h3v10H1zM6 1h3v10H6z" fill="currentColor" /> : <path d="M1 1 L9 6 L1 11 Z" fill="currentColor" />}</svg>
+);
 const REC_TEXT: Record<string, string> = { advance: "Advance", review: "Needs a human look", reject: "Do not advance" };
 
 function useAudio() {
@@ -56,7 +60,7 @@ export default function Review() {
     return () => clearTimeout(t);
   }, [weights]);
 
-  if (!d) return <><Nav /><Gate><div className="wrap"><p>Loading…</p></div></Gate></>;
+  if (!d) return <><Nav /><Gate><div className="wrap page-head"><p>Loading the interview…</p></div></Gate></>;
   const ev = d.evaluation, res = ev?.result, q = d.quality, s = d.session;
   const jump = (turnId: string) => { setFocus(turnId); document.getElementById(`t-${turnId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); };
   async function decide(decision: string) {
@@ -68,12 +72,12 @@ export default function Review() {
     <>
       <Nav />
       <Gate>
-        <main className="wrap section stack">
-          <div className="row between wrapflex">
+        <main className="wrap stack" style={{ paddingBottom: 56 }}>
+          <div className="row between wrapflex page-head" style={{ alignItems: "flex-start" }}>
             <div>
-              <div className="tiny">{d.interview.title} · {new Date(s.created_at).toLocaleString()}</div>
-              <h1 style={{ fontSize: 42 }}>{s.name}</h1>
-              <div className="row small muted" style={{ marginTop: 6 }}>
+              <h1 style={{ fontSize: 38 }}>{s.name}</h1>
+              <div className="row small muted wrapflex" style={{ marginTop: 6 }}>
+                <span>{d.interview.title}</span>·<span>{new Date(s.created_at).toLocaleDateString()}</span>·
                 <span>{fmtTime(q.interview_s)} of {fmtTime(q.budget_s)}</span>·<span>{q.topics_covered}/{q.topics_total} topics</span>
                 {s.consent_at && <>·<span title={`consent text ${s.consent_version}`}>consented {new Date(s.consent_at).toLocaleTimeString()}</span></>}
                 {s.flags?.length > 0 && <span className="pill bad">integrity flag: tried to instruct the interviewer</span>}
@@ -81,7 +85,7 @@ export default function Review() {
             </div>
             {res && (
               <div className="card" style={{ minWidth: 300 }}>
-                <div className="tiny">AI recommendation (advisory)</div>
+                <div className="label">AI recommendation, for you to decide on</div>
                 <div className="row" style={{ marginTop: 8 }}>
                   <span className={`pill ${res.recommendation}`} style={{ fontSize: 15, padding: "6px 14px" }}>{REC_TEXT[res.recommendation]}</span>
                   <span className="kpi">{res.overall ?? "–"}<small>/ 4</small></span>
@@ -96,9 +100,26 @@ export default function Review() {
           {s.status === "withdrawn" && <div className="notice">The candidate withdrew consent. Their recording, transcript and evaluation were deleted, as the consent they gave promised.</div>}
           {!res && s.status !== "withdrawn" && <div className="notice">{ev?.status === "failed" ? "Evaluation failed; it will be retried automatically." : "Evaluating… every score is being checked against the candidate's own words."}</div>}
 
+          {d.turns.length > 0 && (() => {
+            const segs: Seg[] = d.turns.filter((t: any) => t.duration_s > 0).map((t: any) => ({ who: t.role === "ai" ? "ai" : "candidate", start: t.started_s, dur: t.duration_s, id: t.id, cut: t.interrupted }));
+            const pins: Pin[] = (res?.criteria || []).flatMap((c: any) => c.evidence.slice(0, 1).map((e: any) => ({ at: e.start_s, label: `${c.name}: ${c.score ?? "–"}/4`, turnId: e.turn_id, tone: c.score >= 3 ? "good" : c.score === 2 ? "warn" : "bad" })));
+            const end = Math.max(q.interview_s || 0, ...segs.map((x) => x.start + x.dur));
+            const total = s.status === "live" ? Math.max(q.budget_s || 0, end) : Math.max(end, 1);   // a finished interview fills the strip
+            return (
+              <section className="card">
+                <div className="row between wrapflex" style={{ marginBottom: 10 }}>
+                  <h2>The conversation</h2>
+                  <span className="small dim">click a pin to hear the answer a score rests on; click any bar to find it in the transcript</span>
+                </div>
+                <Tape segs={segs} total={total} pins={pins} onPick={(tid) => { jump(tid); if (pins.some((p) => p.turnId === tid)) audio.play(tid); }} height={30} />
+                <div className="row between small dim" style={{ marginTop: 8 }}><TapeKey /><span>{fmtTime(q.interview_s)} used of {fmtTime(q.budget_s)}</span></div>
+              </section>
+            );
+          })()}
+
           {res && (
             <>
-              {res.summary && <p style={{ fontFamily: "var(--serif)", fontSize: 19, color: "var(--ink)", margin: 0 }}>{res.summary}</p>}
+              {res.summary && <p style={{ fontSize: 18, color: "var(--ink)", margin: 0, maxWidth: "80ch" }}>{res.summary}</p>}
               {res.concerns?.length > 0 && <div className="notice warn">{res.concerns.map((c: string, i: number) => <div key={i}>{c}</div>)}</div>}
 
               <div className="grid g2">
@@ -106,7 +127,7 @@ export default function Review() {
                   <div key={c.criterion_id} className="card">
                     <div className="row between">
                       <div className="row"><h3>{c.name}</h3>{c.must_have && <span className="pill warn">must-have</span>}</div>
-                      <span className="mono">{c.score ?? "—"}<span className="dim">/4</span></span>
+                      <span className="kpi" style={{ fontSize: 24 }}>{c.score ?? "–"}<small>/ 4</small></span>
                     </div>
                     <div className="bar" style={{ margin: "10px 0" }}><i style={{ width: `${((c.score || 0) / 4) * 100}%` }} /></div>
                     <div className="row small" style={{ gap: 8 }}>
@@ -119,10 +140,10 @@ export default function Review() {
                       <div key={i} className="quote">
                         “{e.quote}”
                         <div className="meta">
-                          <button className="btn sm" onClick={() => audio.play(e.turn_id)}>{audio.playing === e.turn_id ? "playing…" : "▶ hear it"}</button>
-                          <a onClick={() => jump(e.turn_id)} style={{ cursor: "pointer" }}>at {fmtTime(e.start_s)} in transcript</a>
+                          <button className="btn sm" onClick={() => audio.play(e.turn_id)}><Play on={audio.playing === e.turn_id} />{audio.playing === e.turn_id ? "Playing" : "Hear it"}</button>
+                          <button className="btn ghost sm" onClick={() => jump(e.turn_id)}>at {fmtTime(e.start_s)} in the transcript</button>
                           <span className="pill good">verified quote</span>
-                          {e.confirmed && <span className="pill violet">confirmed by candidate</span>}
+                          {e.confirmed && <span className="pill live">confirmed by the candidate</span>}
                         </div>
                       </div>
                     ))}
@@ -191,14 +212,14 @@ export default function Review() {
               <div className="row between"><h3>Transcript</h3><span className="small dim">grey notes show why Maya asked what she asked</span></div>
               <div className="scroll" style={{ marginTop: 10 }}>
                 {d.turns.map((t: any) => (
-                  <div key={t.id} id={`t-${t.id}`} className={focus === t.id ? "hl" : ""} style={{ padding: "10px 8px", borderBottom: "1px solid #1d212c" }}>
+                  <div key={t.id} id={`t-${t.id}`} className={focus === t.id ? "hl" : ""} style={{ padding: "10px 8px", borderBottom: "1px solid var(--line)" }}>
                     <div className="row small" style={{ gap: 8 }}>
                       <span className="mono dim">{fmtTime(t.started_s)}</span>
                       <b style={{ color: t.role === "ai" ? "var(--amber)" : "var(--blue)" }}>{t.role === "ai" ? "Maya" : s.name.split(" ")[0]}</b>
-                      {t.role === "ai" && t.act && <span className="pill violet">{ACT[t.act] || t.act}</span>}
-                      {t.role === "candidate" && t.has_audio && <button className="btn sm ghost" onClick={() => audio.play(t.id)}>{audio.playing === t.id ? "playing…" : "▶"}</button>}
+                      {t.role === "ai" && t.act && <span className="pill">{ACT[t.act] || t.act}</span>}
+                      {t.role === "candidate" && t.has_audio && <button className="btn sm ghost" aria-label="Play this answer" onClick={() => audio.play(t.id)}><Play on={audio.playing === t.id} /></button>}
                     </div>
-                    <div style={{ marginTop: 4, fontFamily: t.role === "ai" ? "var(--serif)" : "var(--sans)", fontSize: t.role === "ai" ? 16 : 14.5, lineHeight: 1.55 }}>
+                    <div style={{ marginTop: 4, color: "var(--ink)", fontSize: 15, lineHeight: 1.55 }}>
                       {t.interrupted ? <>{t.spoken_text}<span className="pill bad" style={{ marginLeft: 6 }}>candidate cut in here</span><div className="dim small" style={{ textDecoration: "line-through" }}>{t.text.slice(t.spoken_text.replace(/ \.\.\.$/, "").length)}</div></> : t.text}
                     </div>
                     {t.role === "candidate" && t.unclear && <span className="pill warn" style={{ marginTop: 6, display: "inline-block" }}>audio unclear · excluded from scoring</span>}
@@ -235,10 +256,10 @@ export default function Review() {
               <div className="card">
                 <h3>Conversation quality</h3>
                 <div className="grid g2" style={{ marginTop: 12 }}>
-                  <div><div className="kpi">{q.first_audio_p50_ms ? (q.first_audio_p50_ms / 1000).toFixed(1) : "–"}<small>s</small></div><div className="tiny">median reply time</div></div>
-                  <div><div className="kpi">{q.first_audio_p95_ms ? (q.first_audio_p95_ms / 1000).toFixed(1) : "–"}<small>s</small></div><div className="tiny">p95 reply time</div></div>
-                  <div><div className="kpi">{q.time_used_pct ?? "–"}<small>%</small></div><div className="tiny">of time budget</div></div>
-                  <div><div className="kpi">{q.candidate_share != null ? Math.round(q.candidate_share * 100) : "–"}<small>%</small></div><div className="tiny">candidate talk share</div></div>
+                  <div><div className="kpi">{q.first_audio_p50_ms ? (q.first_audio_p50_ms / 1000).toFixed(1) : "–"}<small>s</small></div><div className="small dim">median reply time</div></div>
+                  <div><div className="kpi">{q.first_audio_p95_ms ? (q.first_audio_p95_ms / 1000).toFixed(1) : "–"}<small>s</small></div><div className="small dim">p95 reply time</div></div>
+                  <div><div className="kpi">{q.time_used_pct ?? "–"}<small>%</small></div><div className="small dim">of time budget</div></div>
+                  <div><div className="kpi">{q.candidate_share != null ? Math.round(q.candidate_share * 100) : "–"}<small>%</small></div><div className="small dim">candidate talk share</div></div>
                 </div>
                 <div className="hr" />
                 <table className="small"><tbody>

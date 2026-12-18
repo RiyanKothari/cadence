@@ -1,14 +1,14 @@
 import Nav from "@/components/Nav";
 
 type B = { x: number; y: number; w: number; h: number; t: string; s?: string; c?: string };
-const C = { amber: "#f3a95b", blue: "#74a7ff", green: "#4fd1a1", violet: "#b48cff", red: "#ff6b6b", grey: "#6b7285" };
+const C = { amber: "#B3410E", blue: "#0B6477", green: "#2B6A3D", violet: "#4F4A41", red: "#B0261C", grey: "#6A6457" };
 
 function Box({ x, y, w, h, t, s, c = C.blue }: B) {
   return (
     <g>
-      <rect x={x} y={y} width={w} height={h} rx="10" fill="#151821" stroke={c} strokeOpacity=".7" />
-      <text x={x + w / 2} y={y + (s ? h / 2 - 3 : h / 2 + 5)} textAnchor="middle" fontSize="14" fill="#eef0f5" fontWeight="500">{t}</text>
-      {s && <text x={x + w / 2} y={y + h / 2 + 15} textAnchor="middle" fontSize="11" fill="#9aa1b2">{s}</text>}
+      <rect x={x} y={y} width={w} height={h} rx="10" fill="#FCFAF6" stroke={c} strokeOpacity=".7" />
+      <text x={x + w / 2} y={y + (s ? h / 2 - 3 : h / 2 + 5)} textAnchor="middle" fontSize="14" fill="#1C1A16" fontWeight="500">{t}</text>
+      {s && <text x={x + w / 2} y={y + h / 2 + 15} textAnchor="middle" fontSize="11" fill="#4F4A41">{s}</text>}
     </g>
   );
 }
@@ -16,22 +16,21 @@ function Arrow({ d, c = C.grey, label, lx, ly, dash }: { d: string; c?: string; 
   return (
     <g>
       <path d={d} stroke={c} strokeWidth="1.6" fill="none" markerEnd="url(#ah)" strokeDasharray={dash ? "5 4" : undefined} />
-      {label && <text x={lx} y={ly} fontSize="11" fill="#9aa1b2" textAnchor="middle">{label}</text>}
+      {label && <text x={lx} y={ly} fontSize="11" fill="#4F4A41" textAnchor="middle">{label}</text>}
     </g>
   );
 }
 function Svg({ h, children }: { h: number; children: React.ReactNode }) {
   return (
     <svg viewBox={`0 0 1000 ${h}`} style={{ width: "100%", height: "auto", display: "block" }}>
-      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7285" /></marker></defs>
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6A6457" /></marker></defs>
       {children}
     </svg>
   );
 }
 function Sec({ n, title, children, lead }: { n: string; title: string; lead: string; children: React.ReactNode }) {
   return (
-    <section className="card stack" style={{ marginBottom: 22 }}>
-      <div className="tiny">{n}</div>
+    <section id={n} className="card stack" style={{ marginBottom: 22, scrollMarginTop: 20 }}>
       <h2>{title}</h2>
       <p style={{ margin: 0, maxWidth: 820 }}>{lead}</p>
       {children}
@@ -43,8 +42,7 @@ export default function Architecture() {
   return (
     <>
       <Nav />
-      <main className="wrap section">
-        <div className="tiny">Architecture</div>
+      <main className="wrap" style={{ paddingTop: 32, paddingBottom: 56 }}>
         <h1 style={{ marginBottom: 12 }}>How Cadence works</h1>
         <p style={{ maxWidth: 760, fontSize: 17 }}>
           One rule shapes everything: <b style={{ color: "var(--ink)" }}>no interview lives in a process</b>. Every utterance, every decision and the
@@ -52,13 +50,14 @@ export default function Architecture() {
           be redeployed or be replaced mid-sentence, and the next one carries on.
         </p>
 
-        <Sec n="1 · System" title="The pieces" lead="Next.js serves the candidate room and the hiring-team console. A FastAPI worker holds one WebSocket per live interview: microphone audio in, interviewer audio out. Gnani Prisma transcribes, Timbre speaks, Gnani Evon (through its OpenAI-compatible server) assesses each answer in one call. Postgres is the only source of truth.">
+        <nav aria-label="Contents" className="row wrapflex" style={{ gap: 8, margin: "6px 0 24px" }}><a className="btn sm" href="#system">The pieces</a><a className="btn sm" href="#one-reply">From the end of an answer to Maya's first word</a><a className="btn sm" href="#the-interviewer">The model describes; the policy decides</a><a className="btn sm" href="#disruptions">Talk over it, drop it, refresh it, redeploy it</a><a className="btn sm" href="#evaluation">Every score has a receipt</a><a className="btn sm" href="#scale">From one worker to 10,000 concurrent interviews</a><a className="btn sm" href="#candidate">Built from what candidates say goes wrong</a><a className="btn sm" href="#choices">Stack and why</a></nav>
+        <Sec n="system" title="The pieces" lead="Next.js serves the candidate room and the hiring-team console. A FastAPI worker holds one WebSocket per live interview: microphone audio in, interviewer audio out. Gnani Prisma transcribes, Timbre speaks, Gnani Evon (through its OpenAI-compatible server) assesses each answer in one call. Postgres is the only source of truth.">
           <Svg h={400}>
             <Box x={20} y={40} w={200} h={64} t="Candidate room" s="Next.js · AudioWorklet 16 kHz" c={C.amber} />
             <Box x={20} y={150} w={200} h={64} t="Hiring console" s="review · what-if · swap test" c={C.amber} />
             <Box x={20} y={260} w={200} h={64} t="Ops & audit pages" s="latency · loop lag · scorecard" c={C.amber} />
-            <rect x={300} y={20} width={400} height={330} rx="14" fill="none" stroke="#262b38" strokeDasharray="4 5" />
-            <text x={500} y={42} textAnchor="middle" fontSize="12" fill="#6b7285">FastAPI worker (stateless, N replicas)</text>
+            <rect x={300} y={20} width={400} height={330} rx="14" fill="none" stroke="#DCD5C7" strokeDasharray="4 5" />
+            <text x={500} y={42} textAnchor="middle" fontSize="12" fill="#6A6457">FastAPI worker (stateless, N replicas)</text>
             <Box x={320} y={60} w={170} h={56} t="LiveSession" s="VAD · barge-in · clock" />
             <Box x={510} y={60} w={170} h={56} t="Interviewer graph" s="LangGraph" c={C.violet} />
             <Box x={320} y={140} w={170} h={56} t="Speaking pipeline" s="sentence-streamed TTS" />
@@ -79,26 +78,26 @@ export default function Architecture() {
           </Svg>
         </Sec>
 
-        <Sec n="2 · One reply" title="From the end of an answer to Maya's first word" lead="The answer ends when 800 ms of silence follow speech (an adaptive energy endpointer that learns the room). At the first 380 ms pause the clip is already sent to Prisma speculatively: if the candidate was done, the transcript is ready when the endpoint fires; if they carry on, it is discarded. Then exactly one model call reads the answer and returns everything the turn needs: quality, gaps, claims, flags, and three short spoken lines (an acknowledgement, a follow-up, a read-back). The policy picks the act, and Maya's sentence is assembled from those lines plus the recruiter-approved question, which was synthesised when the interview started and comes from cache instantly. If nothing is audible a second after the candidate stopped, a pre-synthesised 'mm-hm' plays. If the model is slow (over 9 s) or down, the turn runs on the plan's own words: the interview never stalls on the LLM. Each stage is timed on every reply and shown on the ops page.">
+        <Sec n="one-reply" title="From the end of an answer to Maya's first word" lead="The answer ends when 800 ms of silence follow speech (an adaptive energy endpointer that learns the room). At the first 380 ms pause the clip is already sent to Prisma speculatively: if the candidate was done, the transcript is ready when the endpoint fires; if they carry on, it is discarded. Then exactly one model call reads the answer and returns everything the turn needs: quality, gaps, claims, flags, and three short spoken lines (an acknowledgement, a follow-up, a read-back). The policy picks the act, and Maya's sentence is assembled from those lines plus the recruiter-approved question, which was synthesised when the interview started and comes from cache instantly. If nothing is audible a second after the candidate stopped, a pre-synthesised 'mm-hm' plays. If the model is slow (over 9 s) or down, the turn runs on the plan's own words: the interview never stalls on the LLM. Each stage is timed on every reply and shown on the ops page.">
           <Svg h={210}>
-            {[["endpoint", 0, 800, C.grey], ["STT (mostly hidden)", 800, 200, C.green], ["one LLM call: assess + lines", 1000, 900, C.violet], ["Timbre ack", 1900, 400, C.green], ["question: cached", 2300, 170, C.green]].map(([t, a, w, c]: any) => (
-              <g key={t}>
-                <rect x={40 + a * 0.32} y={50} width={w * 0.32 - 3} height={36} rx="6" fill={c} fillOpacity=".22" stroke={c} />
-                <text x={40 + a * 0.32 + (w * 0.32) / 2} y={73} textAnchor="middle" fontSize="11" fill="#eef0f5">{t}</text>
+            {[["endpoint (silence)", 0, 800, C.grey, "800 ms"], ["STT", 800, 200, C.green, "at the pause"], ["one Evon call", 1000, 900, C.violet, "assess + write lines"], ["Timbre", 1900, 400, C.green, "acknowledgement"], ["", 2300, 170, C.green, ""]].map(([t, a, w, c, sub]: any, i: number) => (
+              <g key={i}>
+                <rect x={40 + a * 0.34} y={50} width={w * 0.34 - 3} height={40} rx="6" fill={c} fillOpacity=".16" stroke={c} />
+                <text x={40 + a * 0.34 + (w * 0.34) / 2} y={68} textAnchor="middle" fontSize="12" fontWeight="600" fill="#1C1A16">{t}</text>
+                <text x={40 + a * 0.34 + (w * 0.34) / 2} y={83} textAnchor="middle" fontSize="10" fill="#4F4A41">{sub}</text>
               </g>
             ))}
-            <rect x={40 + 2470 * 0.32} y={50} width={60} height={36} rx="6" fill={C.amber} />
-            <text x={40 + 2470 * 0.32 + 30} y={73} textAnchor="middle" fontSize="11" fill="#1a0f05">speaks</text>
-            <rect x={40 + 1800 * 0.32} y={110} width={100} height={26} rx="6" fill="none" stroke={C.amber} strokeDasharray="4 3" />
-            <text x={40 + 1800 * 0.32 + 50} y={127} textAnchor="middle" fontSize="11" fill={C.amber}>filler if late</text>
-            <rect x={40 + 2470 * 0.32} y={110} width={150} height={26} rx="6" fill="none" stroke={C.green} />
-            <text x={40 + 2470 * 0.32 + 75} y={127} textAnchor="middle" fontSize="11" fill="#9aa1b2">all sentences in parallel</text>
-            {[0, 1000, 2000].map((t) => <g key={t}><line x1={40 + t * 0.32} x2={40 + t * 0.32} y1={150} y2={160} stroke="#6b7285" /><text x={40 + t * 0.32} y={176} fontSize="11" fill="#6b7285" textAnchor="middle">{t / 1000} s</text></g>)}
-            <text x={40} y={30} fontSize="12" fill="#9aa1b2">candidate stops talking</text>
+            <text x={40 + 2385 * 0.34} y={106} textAnchor="middle" fontSize="10" fill="#4F4A41">cached question</text>
+            <rect x={40 + 2470 * 0.34} y={50} width={96} height={40} rx="6" fill={C.amber} />
+            <text x={40 + 2470 * 0.34 + 48} y={74} textAnchor="middle" fontSize="12" fontWeight="600" fill="#FCFAF6">Maya speaks</text>
+            <rect x={40 + 1000 * 0.34} y={122} width={110} height={26} rx="6" fill="none" stroke={C.amber} strokeDasharray="4 3" />
+            <text x={40 + 1000 * 0.34 + 55} y={139} textAnchor="middle" fontSize="11" fill={C.amber}>&quot;mm-hm&quot; if late</text>
+            {[0, 1000, 2000].map((t) => <g key={t}><line x1={40 + t * 0.34} x2={40 + t * 0.34} y1={160} y2={170} stroke="#6A6457" /><text x={40 + t * 0.34} y={186} fontSize="11" fill="#6A6457" textAnchor="middle">{t / 1000} s</text></g>)}
+            <text x={40} y={30} fontSize="12" fill="#4F4A41">candidate stops talking</text>
           </Svg>
         </Sec>
 
-        <Sec n="3 · The interviewer" title="The model describes; the policy decides" lead="Each candidate turn runs through a LangGraph state graph. Cheap checks in code go first (silence, 'can you repeat that', prompt-injection patterns), so those cost no model call and cannot be argued with. Otherwise one LLM call describes the answer (quality 0–3, gaps, claims, flags, plus the short lines Maya may say) and a deterministic, unit-tested policy chooses: probe, move on, or wrap, under the time budget. Must-have topics are asked first; a topic that no longer fits is skipped and recorded, never rushed.">
+        <Sec n="the-interviewer" title="The model describes; the policy decides" lead="Each candidate turn runs through a LangGraph state graph. Cheap checks in code go first (silence, 'can you repeat that', prompt-injection patterns), so those cost no model call and cannot be argued with. Otherwise one LLM call describes the answer (quality 0–3, gaps, claims, flags, plus the short lines Maya may say) and a deterministic, unit-tested policy chooses: probe, move on, or wrap, under the time budget. Must-have topics are asked first; a topic that no longer fits is skipped and recorded, never rushed.">
           <Svg h={250}>
             <Box x={20} y={95} w={130} h={56} t="candidate turn" c={C.amber} />
             <Box x={190} y={95} w={130} h={56} t="observe" s="code only" />
@@ -116,10 +115,10 @@ export default function Architecture() {
           </Svg>
         </Sec>
 
-        <Sec n="4 · Disruptions" title="Talk over it, drop it, refresh it, redeploy it" lead="The browser stops Maya's audio the moment the candidate speaks over her (local detection, zero round-trip) and reports how many milliseconds were actually heard, so the transcript records 'heard up to here'. A short 'mm-hm' over Maya just lets her finish her sentence. On any disconnect the client reconnects with backoff; the server loads the session, restores the interviewer's memory and either answers the turn it never answered or says sorry and repeats the question. The interview clock only runs while connected. A second tab takes over the first via a connection epoch in the database, which also works across workers.">
+        <Sec n="disruptions" title="Talk over it, drop it, refresh it, redeploy it" lead="The browser stops Maya's audio the moment the candidate speaks over her (local detection, zero round-trip) and reports how many milliseconds were actually heard, so the transcript records 'heard up to here'. A short 'mm-hm' over Maya just lets her finish her sentence. On any disconnect the client reconnects with backoff; the server loads the session, restores the interviewer's memory and either answers the turn it never answered or says sorry and repeats the question. The interview clock only runs while connected. A second tab takes over the first via a connection epoch in the database, which also works across workers.">
           <Svg h={230}>
             {["Candidate", "Worker A", "Postgres", "Worker B"].map((t, i) => (
-              <g key={t}><text x={110 + i * 260} y={24} textAnchor="middle" fontSize="13" fill="#eef0f5">{t}</text><line x1={110 + i * 260} x2={110 + i * 260} y1={34} y2={220} stroke="#262b38" /></g>
+              <g key={t}><text x={110 + i * 260} y={24} textAnchor="middle" fontSize="13" fill="#1C1A16">{t}</text><line x1={110 + i * 260} x2={110 + i * 260} y1={34} y2={220} stroke="#DCD5C7" /></g>
             ))}
             <Arrow d="M110,55 L368,55" label="answer audio" lx={240} ly={50} />
             <Arrow d="M370,75 L628,75" c={C.red} label="turn + agent state committed" lx={500} ly={70} />
@@ -130,7 +129,7 @@ export default function Architecture() {
           </Svg>
         </Sec>
 
-        <Sec n="5 · Evaluation" title="Every score has a receipt" lead="The evaluator sees words only: the candidate's name is redacted and no audio, voice or accent signal reaches it. Three independent samples score each criterion against behavioural anchors and must quote the candidate. Code then checks every quote against the cited turn (fuzzy, so speech-to-text slips survive); invented quotes are dropped and any score above 1 left without a verified quote is discarded. Scores combine by median; disagreement lowers confidence. The recommendation is a rule over the numbers (must-haves gate it), never model prose, and it is advisory: a person decides, and that decision is recorded.">
+        <Sec n="evaluation" title="Every score has a receipt" lead="The evaluator sees words only: the candidate's name is redacted and no audio, voice or accent signal reaches it. Three independent samples score each criterion against behavioural anchors and must quote the candidate. Code then checks every quote against the cited turn (fuzzy, so speech-to-text slips survive); invented quotes are dropped and any score above 1 left without a verified quote is discarded. Scores combine by median; disagreement lowers confidence. The recommendation is a rule over the numbers (must-haves gate it), never model prose, and it is advisory: a person decides, and that decision is recorded.">
           <Svg h={150}>
             {[["transcript", "name redacted", C.amber], ["3 samples", "anchored rubric", C.violet], ["verify quotes", "drop invented", C.green], ["discard", "unsupported scores", C.red], ["median + confidence", "", C.blue], ["rule-based rec.", "advisory", C.blue], ["human decision", "recorded", C.amber]].map(([t, s, c], i) => (
               <g key={t}>
@@ -138,11 +137,11 @@ export default function Architecture() {
                 {i < 6 && <Arrow d={`M${134 + i * 141},70 L${149 + i * 141},70`} />}
               </g>
             ))}
-            <text x={500} y={130} textAnchor="middle" fontSize="12" fill="#9aa1b2">plus, on demand: what-if (re-decide with other weights, no model) and the swap test (re-score rewritten answers)</text>
+            <text x={500} y={130} textAnchor="middle" fontSize="12" fill="#4F4A41">plus, on demand: what-if (re-decide with other weights, no model) and the swap test (re-score rewritten answers)</text>
           </Svg>
         </Sec>
 
-        <Sec n="6 · Scale" title="From one worker to 10,000 concurrent interviews" lead="A live interview costs a worker one WebSocket, a 20 ms numpy endpointer and a few awaits: it is I/O-bound. Event-loop lag is exported as the saturation signal; the load simulator measures how many interviews one worker holds before lag grows. Because no state lives in a worker, scaling out is adding replicas behind a WebSocket-aware load balancer, autoscaled on live sessions per worker.">
+        <Sec n="scale" title="From one worker to 10,000 concurrent interviews" lead="A live interview costs a worker one WebSocket, a 20 ms numpy endpointer and a few awaits: it is I/O-bound. Event-loop lag is exported as the saturation signal; the load simulator measures how many interviews one worker holds before lag grows. Because no state lives in a worker, scaling out is adding replicas behind a WebSocket-aware load balancer, autoscaled on live sessions per worker.">
           <div className="notice small">Measured with <code>tools/loadsim.py</code> on one laptop process (simulated candidates in the same event loop as the server, SQLite, provider delays modelled on measured Prisma/Timbre/LLM times): 10 concurrent interviews, reply p50 2.35 s, loop lag p99 16 ms; 50 concurrent, p50 2.57 s, p95 4.0 s, lag p99 75 ms; at 100 the single loop saturates (p50 4.7 s, lag p99 238 ms). So one worker process is sized at about 40 live interviews, and 10,000 concurrent is about 250 worker processes: a horizontal problem, not an architectural one.</div>
           <div className="grid g3">
             {[
@@ -156,7 +155,7 @@ export default function Architecture() {
           </div>
         </Sec>
 
-        <Sec n="7 · Candidate" title="Built from what candidates say goes wrong" lead="In the largest 2026 candidate survey, 70% of AI-evaluated candidates were not clearly told beforehand, 46% wanted the option of a human, and 51% never heard an outcome. Cadence answers each in the product, not the policy page: consent names the AI and lists what is assessed; an extra-time option (longer pauses, 25% more time, never talked over) is offered to everyone; 'I'd rather speak to a person' is honoured at any point and shown to the recruiter as a preference; at the end Maya invites questions and answers only from the recruiter's own role facts, passing anything else on instead of guessing; poor audio is asked again and never scored; and the candidate's link later shows the outcome, the recruiter's message, optional feedback in their own words, a receipt of what was kept, and one-click withdrawal that deletes it.">
+        <Sec n="candidate" title="Built from what candidates say goes wrong" lead="In the largest 2026 candidate survey, 70% of AI-evaluated candidates were not clearly told beforehand, 46% wanted the option of a human, and 51% never heard an outcome. Cadence answers each in the product, not the policy page: consent names the AI and lists what is assessed; an extra-time option (longer pauses, 25% more time, never talked over) is offered to everyone; 'I'd rather speak to a person' is honoured at any point and shown to the recruiter as a preference; at the end Maya invites questions and answers only from the recruiter's own role facts, passing anything else on instead of guessing; poor audio is asked again and never scored; and the candidate's link later shows the outcome, the recruiter's message, optional feedback in their own words, a receipt of what was kept, and one-click withdrawal that deletes it.">
           <svg viewBox="0 0 900 150" style={{ width: "100%", height: "auto" }}>
             {[
               ["Consent", "names the AI, the criteria", "extra time · a human"],
@@ -167,19 +166,19 @@ export default function Architecture() {
               ["Your data", "receipt · transcript", "withdraw · 90-day audio"],
             ].map(([h, a, b], i) => (
               <g key={i}>
-                <rect x={8 + i * 148} y={30} width={134} height={92} rx={12} fill="#161a24" stroke={i === 3 || i === 4 ? C.amber : "#2a3040"} />
-                <text x={75 + i * 148} y={58} textAnchor="middle" fontSize="13" fill="#eef0f5" fontWeight="600">{h}</text>
-                <text x={75 + i * 148} y={82} textAnchor="middle" fontSize="10" fill="#9aa1b2">{a}</text>
-                <text x={75 + i * 148} y={98} textAnchor="middle" fontSize="10" fill="#9aa1b2">{b}</text>
-                {i < 5 && <path d={`M${142 + i * 148},76 l14,0`} stroke="#4a5266" strokeWidth="2" markerEnd="url(#arr7)" />}
+                <rect x={8 + i * 148} y={30} width={134} height={92} rx={12} fill="#FCFAF6" stroke={i === 3 || i === 4 ? C.amber : "#CBC3B3"} />
+                <text x={75 + i * 148} y={58} textAnchor="middle" fontSize="13" fill="#1C1A16" fontWeight="600">{h}</text>
+                <text x={75 + i * 148} y={82} textAnchor="middle" fontSize="10" fill="#4F4A41">{a}</text>
+                <text x={75 + i * 148} y={98} textAnchor="middle" fontSize="10" fill="#4F4A41">{b}</text>
+                {i < 5 && <path d={`M${142 + i * 148},76 l14,0`} stroke="#8F877A" strokeWidth="2" markerEnd="url(#arr7)" />}
               </g>
             ))}
-            <defs><marker id="arr7" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4a5266" /></marker></defs>
-            <text x={450} y={142} textAnchor="middle" fontSize="11" fill="#9aa1b2">the candidate's path; amber steps are the ones most AI interviewers leave out</text>
+            <defs><marker id="arr7" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8F877A" /></marker></defs>
+            <text x={450} y={142} textAnchor="middle" fontSize="11" fill="#4F4A41">the candidate's path; amber steps are the ones most AI interviewers leave out</text>
           </svg>
         </Sec>
 
-        <Sec n="8 · Choices" title="Stack and why" lead="">
+        <Sec n="choices" title="Stack and why" lead="">
           <table className="small"><tbody>
             <tr><td>Frontend</td><td>Next.js (App Router, TypeScript), AudioWorklet capture resampled to 16 kHz PCM, Web Audio playback queue with local barge-in.</td></tr>
             <tr><td>Backend</td><td>FastAPI + uvicorn, one asyncio task per live interview, SQLAlchemy async (asyncpg in production, SQLite for tests).</td></tr>

@@ -35,9 +35,9 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
 
   return (
     <div className="card stack fade-in">
-      <h3>New interview</h3>
+      <div><h2>New interview</h2><p className="small" style={{ margin: "4px 0 0" }}>One link for every candidate. Maya writes a question plan from the role and criteria; you can edit it before sharing.</p></div>
       <div className="grid g3">
-        <div style={{ gridColumn: "span 2" }}><label>Role</label><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Backend Engineer Intern" /></div>
+        <div style={{ gridColumn: "span 2" }}><label htmlFor="role">Role</label><input id="role" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Backend Engineer Intern" /></div>
         <div className="grid g2">
           <div><label>Language</label><select value={lang} onChange={(e) => setLang(e.target.value)}><option value="en-IN">English</option><option value="hi-IN">Hindi / Hinglish</option></select></div>
           <div><label>Minutes</label><input type="number" min={5} max={45} value={dur} onChange={(e) => setDur(+e.target.value)} /></div>
@@ -46,21 +46,21 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
       <div><label>Job description (optional, used to suggest criteria and questions)</label><textarea value={jd} onChange={(e) => setJd(e.target.value)} /></div>
       <div><label>Role facts Maya may share (optional, one per line)</label>
         <textarea value={facts} onChange={(e) => setFacts(e.target.value)} placeholder={"The role is hybrid, three days a week in the Bengaluru office.\nShortlisted candidates have one live technical round within a week."} />
-        <div className="small dim">At the end, candidates can ask about the role. Maya answers only with these lines, word for word; anything else (and pay, unless you list it) is passed to you rather than guessed.</div></div>
+        <div className="hint">At the end, candidates can ask about the role. Maya answers only with these lines, word for word; anything else (and pay, unless you list it) is passed to you rather than guessed.</div></div>
       <div className="row between">
         <label style={{ margin: 0 }}>Evaluation criteria</label>
         <div className="row">
           <button className="btn sm" disabled={!title || !!busy} onClick={suggest}>{busy === "suggest" ? "Thinking…" : "Suggest from the role"}</button>
-          <button className="btn sm ghost" onClick={() => setCrit([...crit, { name: "", description: "", weight: 3, must_have: false }])}>+ Add</button>
+          <button className="btn sm" onClick={() => setCrit([...crit, { name: "", description: "", weight: 3, must_have: false }])}>Add criterion</button>
         </div>
       </div>
       {crit.map((c, i) => (
-        <div key={i} className="grid" style={{ gridTemplateColumns: "1.2fr 2fr 112px 120px 36px", alignItems: "center" }}>
+        <div key={i} className="grid" style={{ gridTemplateColumns: "1.2fr 2fr 112px 112px 80px", alignItems: "center" }}>
           <input value={c.name} onChange={(e) => set(i, "name", e.target.value)} placeholder="Criterion" />
           <input value={c.description} onChange={(e) => set(i, "description", e.target.value)} placeholder="What good looks like" />
           <select value={c.weight} onChange={(e) => set(i, "weight", +e.target.value)}>{[1, 2, 3, 4, 5].map((w) => <option key={w} value={w}>weight {w}</option>)}</select>
-          <label className="row small" style={{ margin: 0 }}><input type="checkbox" checked={c.must_have} onChange={(e) => set(i, "must_have", e.target.checked)} /> must-have</label>
-          <button className="btn sm ghost" onClick={() => setCrit(crit.filter((_, j) => j !== i))}>×</button>
+          <label className="check small"><input type="checkbox" checked={c.must_have} onChange={(e) => set(i, "must_have", e.target.checked)} /> must-have</label>
+          <button className="btn sm ghost" aria-label={`Remove ${c.name || "criterion"}`} onClick={() => setCrit(crit.filter((_, j) => j !== i))}>Remove</button>
         </div>
       ))}
       {!crit.length && <p className="small dim" style={{ margin: 0 }}>Leave empty and Cadence will propose criteria from the role.</p>}
@@ -81,15 +81,15 @@ export default function Recruiter() {
     <>
       <Nav />
       <Gate>
-        <main className="wrap section stack">
-          <div className="row between">
-            <div><div className="tiny">Hiring team</div><h1 style={{ fontSize: 40 }}>Interviews</h1></div>
-            <button className="btn primary" onClick={() => setCreating(!creating)}>{creating ? "Close" : "New interview"}</button>
+        <main className="wrap stack" style={{ paddingBottom: 56 }}>
+          <div className="row between page-head">
+            <div><h1 style={{ fontSize: 36 }}>Interviews</h1><p className="small">Each interview is one role with one shareable link.</p></div>
+            <button className="btn primary" onClick={() => setCreating(!creating)}>{creating ? "Cancel" : "New interview"}</button>
           </div>
           {creating && <Create onDone={(id) => router.push(`/recruiter/interviews/${id}`)} />}
-          <div className="card">
+          <div className="card" style={{ padding: "6px 18px" }}>
             <table>
-              <thead><tr><th>Role</th><th>Language</th><th>Length</th><th>Criteria</th><th>Candidates</th></tr></thead>
+              <thead><tr><th>Role</th><th>Language</th><th>Length</th><th>Criteria</th><th className="num">Candidates</th></tr></thead>
               <tbody>
                 {(rows || []).map((r) => (
                   <tr key={r.id} className="click" onClick={() => router.push(`/recruiter/interviews/${r.id}`)}>
@@ -97,10 +97,11 @@ export default function Recruiter() {
                     <td className="muted">{r.language === "hi-IN" ? "Hindi" : "English"}</td>
                     <td className="muted">{r.duration_min} min</td>
                     <td className="muted">{r.criteria.map((c: any) => c.name).join(", ")}</td>
-                    <td>{r.candidates}</td>
+                    <td className="num">{r.candidates}</td>
                   </tr>
                 ))}
-                {rows && !rows.length && <tr><td colSpan={5} className="dim">No interviews yet. Create one to get a shareable link.</td></tr>}
+                {!rows && <tr><td colSpan={5} className="dim">Loading interviews…</td></tr>}
+                {rows && !rows.length && <tr><td colSpan={5} className="dim">No interviews yet. Create one to get a link you can send to candidates.</td></tr>}
               </tbody>
             </table>
           </div>

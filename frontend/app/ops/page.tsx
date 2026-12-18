@@ -6,14 +6,16 @@ import { api } from "@/lib/api";
 
 function Spark({ data }: { data: number[] }) {
   if (data.length < 2) return <p className="small dim">Not enough replies yet.</p>;
-  const W = 520, H = 90, max = Math.max(...data, 2500);
+  const W = 620, H = 140, max = Math.max(...data, 2500);
   const pts = data.map((v, i) => `${(i / (data.length - 1)) * W},${H - (v / max) * H}`).join(" ");
   const y2s = H - (2000 / max) * H;
   return (
     <svg viewBox={`0 0 ${W} ${H + 4}`} style={{ width: "100%" }}>
-      <line x1="0" x2={W} y1={y2s} y2={y2s} stroke="#4fd1a1" strokeDasharray="3 4" opacity=".5" />
-      <text x={W - 4} y={y2s - 4} textAnchor="end" fontSize="10" fill="#4fd1a1">2 s target</text>
-      <polyline points={pts} fill="none" stroke="#f3a95b" strokeWidth="2" />
+      <line x1="0" x2={W} y1={y2s} y2={y2s} stroke="#2B6A3D" strokeDasharray="3 4" opacity=".5" />
+      <text x={W - 4} y={y2s - 4} textAnchor="end" fontSize="10" fill="#2B6A3D">2 s target</text>
+      <polyline points={pts} fill="none" stroke="#1C1A16" strokeWidth="2" strokeLinejoin="round" />
+      <text x="2" y="10" fontSize="10" fill="#6A6457">{(max / 1000).toFixed(1)} s</text>
+      <text x="2" y={H} fontSize="10" fill="#6A6457">0</text>
     </svg>
   );
 }
@@ -22,8 +24,9 @@ const ms = (v: number | null | undefined) => (v == null ? "–" : v >= 1000 ? `$
 
 export default function Ops() {
   const [d, setD] = useState<any>(null);
+  const [err, setErr] = useState(false);
   useEffect(() => {
-    const f = () => api("/api/ops/summary", { admin: true }).then(setD).catch(() => {});
+    const f = () => api("/api/ops/summary", { admin: true }).then((x) => { setD(x); setErr(false); }).catch(() => setErr(true));
     f();
     const t = setInterval(f, 3000);
     return () => clearInterval(t);
@@ -32,45 +35,49 @@ export default function Ops() {
     <>
       <Nav />
       <Gate>
-        <main className="wrap section stack">
-          <div className="row between"><div><div className="tiny">Operations</div><h1 style={{ fontSize: 40 }}>Conversation quality, live</h1></div><span className="pill live"><span className="dot pulse" />refreshing every 3 s</span></div>
+        <main className="wrap stack" style={{ paddingBottom: 56 }}>
+          <div className="row between page-head"><div><h1 style={{ fontSize: 36 }}>Operations</h1><p className="small">How fast Maya replies, how clearly she hears, and what needs a person. Refreshes every 3 s.</p></div></div>
+          {err && <div className="notice bad">Can&apos;t reach the API. Figures below are from the last successful refresh.</div>}
+          {!d && !err && <p className="dim">Loading…</p>}
           {d && (
             <>
-              <div className="card" style={{ marginBottom: 18 }}>
-                <div className="tiny" style={{ marginBottom: 8 }}>Needs attention</div>
+              <div className="card">
+                <h2 style={{ marginBottom: 8 }}>Needs attention</h2>
                 {d.attention?.length ? d.attention.map((a: any, i: number) => (
                   <div key={i} className="row" style={{ gap: 10, padding: "6px 0", alignItems: "baseline" }}>
                     <span className={`pill ${a.level}`}>{a.level === "bad" ? "act now" : "watch"}</span>
                     <span>{a.text}</span>
-                    {a.session_id && <a className="small" href={`/recruiter/sessions/${a.session_id}`}>open</a>}
+                    {a.session_id && <a className="small link" href={`/recruiter/sessions/${a.session_id}`}>Open the interview</a>}
                   </div>
                 )) : <span className="small dim">Nothing. Every live interview is replying on time with clear audio.</span>}
               </div>
-              <div className="grid g4">
-                <div className="card"><div className="kpi">{d.live_now}</div><div className="tiny">interviews live on this worker</div></div>
-                <div className="card"><div className="kpi">{ms(d.latency.first_audio_p50_ms)}</div><div className="tiny">median reply time</div></div>
-                <div className="card"><div className="kpi">{ms(d.latency.first_audio_p95_ms)}</div><div className="tiny">p95 reply time</div></div>
-                <div className="card"><div className="kpi">{d.latency.under_2s != null ? Math.round(d.latency.under_2s * 100) : "–"}<small>%</small></div><div className="tiny">replies under 2 s</div></div>
-              </div>
               <div className="split">
                 <div className="card stack">
-                  <h3>Reply time, last 60 replies</h3>
-                  <p className="small" style={{ margin: 0 }}>From the end of the candidate's speech to the first audio byte of Maya's answer.</p>
+                  <div className="row between wrapflex" style={{ alignItems: "flex-end" }}>
+                    <div><h2>Reply time</h2><p className="small" style={{ margin: "4px 0 0" }}>End of the candidate&apos;s speech to Maya&apos;s first sound, last 60 replies.</p></div>
+                    <div className="row" style={{ gap: 22 }}>
+                      <div><div className="kpi">{ms(d.latency.first_audio_p50_ms)}</div><div className="small dim">median</div></div>
+                      <div><div className="kpi">{ms(d.latency.first_audio_p95_ms)}</div><div className="small dim">p95</div></div>
+                      <div><div className="kpi">{d.latency.under_2s != null ? Math.round(d.latency.under_2s * 100) : "–"}<small>%</small></div><div className="small dim">under 2 s</div></div>
+                      <div><div className="kpi">{d.live_now}</div><div className="small dim">live now</div></div>
+                    </div>
+                  </div>
                   <Spark data={d.latency_series} />
-                  <table className="small"><tbody>
-                    <tr><td>Endpointing (silence waited)</td><td className="mono">{ms(d.latency.endpoint_p50_ms)} median</td></tr>
-                    <tr><td>Speech-to-text (Prisma)</td><td className="mono">{ms(d.latency.stt_p50_ms)} median · {ms(d.stage_p95_ms.stt)} p95</td></tr>
-                    <tr><td>Assessment (one model call: describe, decide, write lines)</td><td className="mono">{ms(d.latency.llm_first_p50_ms)} median · {ms(d.stage_p95_ms.llm_first)} p95</td></tr>
-                    <tr><td>Text-to-speech, first sentence (Timbre, cached lines instant)</td><td className="mono">{ms(d.latency.tts_first_p50_ms)} median · {ms(d.stage_p95_ms.tts_first)} p95</td></tr>
-                    <tr><td>Event-loop lag (worker saturation)</td><td className="mono">{ms(d.loop_lag?.p50_ms)} p50 · {ms(d.loop_lag?.p99_ms)} p99</td></tr>
+                  <h3>Where the time goes</h3>
+                  <table className="small kv"><tbody>
+                    <tr><td>Endpointing (silence waited)</td><td className="num">{ms(d.latency.endpoint_p50_ms)} median</td></tr>
+                    <tr><td>Speech-to-text (Prisma)</td><td className="num">{ms(d.latency.stt_p50_ms)} median · {ms(d.stage_p95_ms.stt)} p95</td></tr>
+                    <tr><td>Assessment (one model call: describe, decide, write lines)</td><td className="num">{ms(d.latency.llm_first_p50_ms)} median · {ms(d.stage_p95_ms.llm_first)} p95</td></tr>
+                    <tr><td>Text-to-speech, first sentence (Timbre, cached lines instant)</td><td className="num">{ms(d.latency.tts_first_p50_ms)} median · {ms(d.stage_p95_ms.tts_first)} p95</td></tr>
+                    <tr><td>Event-loop lag (worker saturation)</td><td className="num">{ms(d.loop_lag?.p50_ms)} p50 · {ms(d.loop_lag?.p99_ms)} p99</td></tr>
                   </tbody></table>
                 </div>
                 <div className="stack">
                   <div className="card">
                     <h3>Sessions</h3>
-                    <table className="small" style={{ marginTop: 8 }}><tbody>
-                      {Object.entries(d.sessions).map(([k, v]: any) => <tr key={k}><td>{k}</td><td className="mono">{v}</td></tr>)}
-                      <tr><td>reconnects (total)</td><td className="mono">{d.reconnects_total}</td></tr>
+                    <table className="small kv" style={{ marginTop: 8 }}><tbody>
+                      {Object.entries(d.sessions).map(([k, v]: any) => <tr key={k}><td>{k}</td><td className="num">{v}</td></tr>)}
+                      <tr><td>reconnects (total)</td><td className="num">{d.reconnects_total}</td></tr>
                     </tbody></table>
                   </div>
                   <div className="card">
@@ -81,12 +88,12 @@ export default function Ops() {
                   </div>
                   <div className="card">
                     <h3>Events on this worker</h3>
-                    <table className="small" style={{ marginTop: 8 }}><tbody>
-                      {Object.entries(d.counters).map(([k, v]: any) => <tr key={k}><td>{k.replaceAll("_", " ")}</td><td className="mono">{v}</td></tr>)}
-                      <tr><td>LLM</td><td className="mono">{d.llm} {d.llm_ok === false ? <span className="pill bad">unreachable: interviews run on scripted lines; evaluations wait</span> : d.llm_ok ? <span className="pill good">reachable</span> : null}</td></tr>
-                      {d.providers.tts.cache && <tr><td>TTS cache hits / misses</td><td className="mono">{d.providers.tts.cache.hits} / {d.providers.tts.cache.misses}</td></tr>}
-                      <tr><td>STT / TTS</td><td className="mono">{d.providers.stt.provider} / {d.providers.tts.provider}</td></tr>
-                      {d.providers.stt.queue_wait_s != null && <tr><td>Queued behind provider key limit</td><td className="mono">{d.providers.stt.queue_wait_s.toFixed(1)} s</td></tr>}
+                    <table className="small kv" style={{ marginTop: 8 }}><tbody>
+                      {Object.entries(d.counters).map(([k, v]: any) => <tr key={k}><td>{k.replaceAll("_", " ")}</td><td className="num">{v}</td></tr>)}
+                      <tr><td>LLM</td><td className="num">{d.llm} {d.llm_ok === false ? <span className="pill bad">unreachable: interviews run on scripted lines; evaluations wait</span> : d.llm_ok ? <span className="pill good">reachable</span> : null}</td></tr>
+                      {d.providers.tts.cache && <tr><td>TTS cache hits / misses</td><td className="num">{d.providers.tts.cache.hits} / {d.providers.tts.cache.misses}</td></tr>}
+                      <tr><td>STT / TTS</td><td className="num">{d.providers.stt.provider} / {d.providers.tts.provider}</td></tr>
+                      {d.providers.stt.queue_wait_s != null && <tr><td>Queued behind provider key limit</td><td className="num">{d.providers.stt.queue_wait_s.toFixed(1)} s</td></tr>}
                     </tbody></table>
                   </div>
                 </div>

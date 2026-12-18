@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import Brand from "@/components/Brand";
 
 export default function Join() {
   const { slug } = useParams<{ slug: string }>();
@@ -30,13 +31,14 @@ export default function Join() {
   }
 
   return (
-    <main className="wrap" style={{ maxWidth: 620, paddingTop: "12vh" }}>
-      <div className="brand" style={{ marginBottom: 40 }}><i />Cadence</div>
-      {err && <p className="err">{err}</p>}
+    <main className="narrow" style={{ paddingTop: "8vh", paddingBottom: 64 }}>
+      <Brand />
+      <div style={{ height: 28 }} />
+      {!info && !err && <p className="dim">Loading the interview…</p>}
+      {err && !info && (<><h1 style={{ fontSize: 34 }}>This interview link isn&apos;t working.</h1><p style={{ marginTop: 12 }}>Please use the exact link from your invitation, or ask the person who sent it for a new one.</p></>)}
       {info && (
         <div className="stack fade-in">
-          <div className="tiny">First-round interview</div>
-          <h1>{info.title}</h1>
+          <h1 style={{ fontSize: 40 }}>{info.title}</h1>
           <p>
             A {info.duration_min}-minute spoken conversation with Maya, an AI interviewer{info.language === "hi-IN" ? ", in Hindi or Hinglish" : ""}.
             Find a quiet spot and, if you can, use headphones. You will be asked for consent before anything is recorded.
@@ -48,10 +50,11 @@ export default function Join() {
             </div>
           )}
           <div>
-            <label>Your name, as the hiring team knows you</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" onKeyDown={(e) => e.key === "Enter" && name.trim() && start()} />
+            <label htmlFor="name">Your name, as the hiring team knows you</label>
+            <input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" onKeyDown={(e) => e.key === "Enter" && name.trim() && start()} />
           </div>
-          <button className="btn primary" disabled={!name.trim() || busy} onClick={start}>Continue</button>
+          {err && <p className="err">{err}</p>}
+          <button className="btn primary lg" disabled={!name.trim() || busy} onClick={start}>{busy ? "Opening…" : "Continue to consent"}</button>
           <p className="small dim">Your name is shown to the hiring team. It is never shown to the AI that evaluates your answers.</p>
         </div>
       )}

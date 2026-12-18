@@ -6,69 +6,83 @@ import { api } from "@/lib/api";
 
 export default function Receipt({ token }: { token: string }) {
   const [r, setR] = useState<any>(null);
+  const [err, setErr] = useState(false);
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const load = () => api(`/api/s/${token}/receipt`).then(setR).catch(() => {});
+  const load = () => api(`/api/s/${token}/receipt`).then((x) => { setR(x); setErr(false); }).catch(() => setErr(true));
   useEffect(() => { load(); }, [token]);
-  if (!r) return null;
+  if (err) return <div className="notice warn" style={{ marginTop: 24 }}>We couldn&apos;t load your interview record just now. Reload this page in a moment.</div>;
+  if (!r) return <p className="dim" style={{ marginTop: 24 }}>Loading your record…</p>;
   if (r.status === "withdrawn")
-    return <div className="card" style={{ marginTop: 28, textAlign: "left" }}><p style={{ margin: 0 }}>You withdrew your consent. Your recording and transcript have been deleted; the hiring team sees only that this interview was withdrawn.</p></div>;
+    return (
+      <section className="panel" style={{ padding: 20, marginTop: 24 }}>
+        <h3>Your consent is withdrawn</h3>
+        <p style={{ margin: "8px 0 0" }}>Your recording and transcript have been deleted. The hiring team sees only that this interview was withdrawn.</p>
+      </section>
+    );
   const withdraw = async () => {
     setBusy(true);
-    await api(`/api/s/${token}/withdraw`, { method: "POST" });
-    setBusy(false); setConfirm(false); load();
+    try { await api(`/api/s/${token}/withdraw`, { method: "POST" }); } finally { setBusy(false); setConfirm(false); load(); }
   };
   return (
-    <div className="card" style={{ marginTop: 28, textAlign: "left" }}>
+    <>
       {r.outcome && (
-        <div style={{ marginBottom: 18 }}>
-          <div className="small dim" style={{ letterSpacing: ".08em", textTransform: "uppercase", marginBottom: 6 }}>Outcome</div>
-          <div style={{ fontSize: 22, fontFamily: "var(--serif)" }}>The hiring team decided: {r.outcome}.</div>
-          {r.message && <p style={{ margin: "8px 0 0" }}>{r.message}</p>}
+        <section className="panel" style={{ padding: 22, marginTop: 24, borderColor: r.outcome === "moving forward" ? "#A9CBB1" : "var(--line2)" }}>
+          <h2 style={{ fontSize: 24 }}>The hiring team decided: {r.outcome}.</h2>
+          {r.message && <p style={{ margin: "10px 0 0", color: "var(--ink)" }}>{r.message}</p>}
           {r.feedback?.length > 0 && (
-            <div style={{ marginTop: 12 }}>
-              <div className="small dim" style={{ marginBottom: 6 }}>Feedback, from what you said</div>
+            <div style={{ marginTop: 16 }}>
+              <h3>Feedback, based on what you said</h3>
               {r.feedback.map((f: any, i: number) => (
-                <div key={i} style={{ padding: "6px 0", borderTop: "1px solid var(--line)" }}>
-                  <b>{f.criterion}</b><div className="small">{f.note}</div>
-                  {f.your_words && <div className="small dim" style={{ fontStyle: "italic" }}>You said: “{f.your_words}”</div>}
+                <div key={i} style={{ padding: "12px 0", borderTop: i ? "1px solid var(--line)" : undefined }}>
+                  <div style={{ fontWeight: 600 }}>{f.criterion}</div>
+                  <div className="small muted">{f.note}</div>
+                  {f.your_words && <div className="quote small">You said: &ldquo;{f.your_words}&rdquo;</div>}
                 </div>
               ))}
             </div>
           )}
-        </div>
+        </section>
       )}
-      <div className="small dim" style={{ letterSpacing: ".08em", textTransform: "uppercase", marginBottom: 10 }}>What was recorded</div>
-      <table className="small"><tbody>
-        <tr><td>Consent given</td><td className="mono">{r.consent.at ? new Date(r.consent.at).toLocaleString() : "–"} · v{r.consent.version}</td></tr>
-        <tr><td>Interview length</td><td className="mono">{r.minutes} min · {r.topics_covered} of {r.topics} topics</td></tr>
-        <tr><td>Your answers</td><td className="mono">{r.answers} (voice kept for {r.audio_kept})</td></tr>
-        <tr><td>Voice recording deleted on</td><td className="mono">{r.audio_deleted_on || "–"}</td></tr>
-        <tr><td>Review</td><td>{r.review}. The AI does not decide; a person does.</td></tr>
-        {r.human_requested && <tr><td>Human interview</td><td>Requested; the hiring team has been told.</td></tr>}
-        {r.your_questions?.map((q: any, i: number) => (
-          <tr key={`q${i}`}><td>You asked</td><td>“{q.q}” <span className="dim">· {q.answered ? `answered: ${q.answer}` : "passed to the hiring team"}</span></td></tr>
-        ))}
-      </tbody></table>
-      <div className="row" style={{ marginTop: 14, gap: 10, flexWrap: "wrap" }}>
-        <button className="btn ghost" onClick={() => setOpen(!open)}>{open ? "Hide" : "Read"} the transcript</button>
-        {!confirm && <button className="btn ghost" onClick={() => setConfirm(true)}>Withdraw consent</button>}
-        {confirm && (
-          <span className="row" style={{ gap: 8 }}>
-            <span className="small">This deletes your recording and transcript and cannot be undone.</span>
-            <button className="btn danger sm" disabled={busy} onClick={withdraw}>Delete my data</button>
-            <button className="btn ghost sm" onClick={() => setConfirm(false)}>Keep it</button>
-          </span>
-        )}
-      </div>
-      {open && (
-        <div style={{ marginTop: 14, maxHeight: 320, overflow: "auto" }}>
-          {r.transcript.map((l: any, i: number) => (
-            <p key={i} style={{ margin: "0 0 10px" }}><b className={l.role === "you" ? "" : "dim"}>{l.role === "you" ? "You" : "Maya"}:</b> {l.text}</p>
+
+      <section className="panel" style={{ padding: 22, marginTop: 18 }}>
+        <h3>What was recorded</h3>
+        <table className="kv small" style={{ marginTop: 8 }}><tbody>
+          <tr><td>Consent given</td><td>{r.consent.at ? new Date(r.consent.at).toLocaleString() : "–"}</td></tr>
+          <tr><td>Interview length</td><td>{r.minutes} min · {r.topics_covered} of {r.topics} topics</td></tr>
+          <tr><td>Your answers</td><td>{r.answers} · voice kept for {r.audio_kept}</td></tr>
+          <tr><td>Voice recordings deleted on</td><td>{r.audio_deleted_on || "–"}</td></tr>
+          <tr><td>Review</td><td>{r.review === "decided" ? "Decided by a person" : "With the hiring team. A person decides, not the AI."}</td></tr>
+          {r.human_requested && <tr><td>Human interview</td><td>Requested. The hiring team has been told.</td></tr>}
+          {r.your_questions?.map((q: any, i: number) => (
+            <tr key={`q${i}`}><td>You asked</td><td>&ldquo;{q.q}&rdquo;<div className="dim">{q.answered ? `Answered: ${q.answer}` : "Passed to the hiring team to answer"}</div></td></tr>
           ))}
+        </tbody></table>
+
+        <div className="row wrapflex" style={{ marginTop: 16, gap: 10 }}>
+          <button className="btn sm" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Hide" : "Read"} your transcript</button>
+          {!confirm && <button className="btn sm danger" onClick={() => setConfirm(true)}>Withdraw consent</button>}
         </div>
-      )}
-    </div>
+        {confirm && (
+          <div className="notice bad" style={{ marginTop: 12 }} role="alertdialog" aria-label="Confirm withdrawal">
+            <p style={{ margin: "0 0 10px", color: "var(--ink)" }}>This deletes your recording and transcript. The hiring team will only see that you withdrew. It can&apos;t be undone.</p>
+            <div className="row">
+              <button className="btn sm danger" disabled={busy} onClick={withdraw}>{busy ? "Deleting…" : "Delete my recording and transcript"}</button>
+              <button className="btn sm" onClick={() => setConfirm(false)}>Keep it</button>
+            </div>
+          </div>
+        )}
+        {open && (
+          <div style={{ marginTop: 14, maxHeight: 340, overflow: "auto", borderTop: "1px solid var(--line)", paddingTop: 10 }}>
+            {r.transcript.map((l: any, i: number) => (
+              <p key={i} style={{ margin: "0 0 10px", color: "var(--ink)", maxWidth: "none" }}>
+                <b style={{ color: l.role === "you" ? "var(--cand)" : "var(--maya)" }}>{l.role === "you" ? "You" : "Maya"}:</b> {l.text}
+              </p>
+            ))}
+          </div>
+        )}
+      </section>
+    </>
   );
 }

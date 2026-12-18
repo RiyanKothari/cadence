@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { api, fmtTime } from "@/lib/api";
 import { Line, Phase, VoiceClient, micCheck } from "@/lib/voice";
-import Orb from "@/components/Orb";
+import VoiceLine from "@/components/VoiceLine";
+import Tape, { Seg, TapeKey } from "@/components/Tape";
+import Brand from "@/components/Brand";
 import Receipt from "@/components/Receipt";
 
 type Stage = "loading" | "consent" | "check" | "live" | "done" | "error";
@@ -32,6 +34,32 @@ export default function Room() {
   const client = useRef<VoiceClient | null>(null);
   const stopCheck = useRef<null | (() => void)>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const [budget, setBudget] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+  const [segs, setSegs] = useState<Seg[]>([]);
+  const clockRef = useRef({ elapsed: 0, at: 0 });
+  const phaseRef = useRef<Phase>("connecting");
+  phaseRef.current = phase;
+
+  // Build the live tape: every 250 ms, whoever is audible extends their segment at the current interview second.
+  useEffect(() => {
+    if (stage !== "live") return;
+    const id = setInterval(() => {
+      const c = clockRef.current;
+      if (!c.at) return;
+      const now = c.elapsed + (performance.now() - c.at) / 1000;
+      setElapsed(now);
+      const p = phaseRef.current;
+      const who: Seg["who"] | null = p === "speaking" ? "ai" : (p === "listening" || p === "thinking") && levels.current.mic > 0.07 ? "candidate" : null;
+      if (!who) return;
+      setSegs((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last.who === who && now - (last.start + last.dur) < 0.8) return [...prev.slice(0, -1), { ...last, dur: now - last.start }];
+        return [...prev, { who, start: now, dur: 0.25 }];
+      });
+    }, 250);
+    return () => clearInterval(id);
+  }, [stage]);
 
   useEffect(() => {
     api(`/api/s/${token}`).then((d) => {
@@ -60,7 +88,8 @@ export default function Room() {
     stopCheck.current?.();
     setStage("live");
     const c = new VoiceClient(token, {
-      phase: setPhase, lines: setLines, clock: (_e, r) => setRemaining(r), progress: (a, b) => setProg([a, b]),
+      phase: setPhase, lines: setLines, progress: (a, b) => setProg([a, b]),
+      clock: (e, r) => { setRemaining(r); clockRef.current = { elapsed: e, at: performance.now() }; setBudget((b) => b || e + r); },
       level: (m, a) => (levels.current = { mic: m, ai: a }),
       notice: (text, level) => { setNote({ text, level }); setTimeout(() => setNote(null), 6000); },
       latency: (ms) => setLat((l) => [...l.slice(-19), ms]),
@@ -70,147 +99,169 @@ export default function Room() {
     try { await c.start(); } catch { setMicErr("Could not open the microphone."); }
   }
 
-  if (stage === "loading") return <main className="wrap" style={{ paddingTop: "20vh" }}><p>Loading…</p></main>;
-  if (stage === "error") return <main className="wrap" style={{ paddingTop: "20vh" }}><h2>This interview link is not valid.</h2></main>;
+  const first = (s?.name || "").split(" ")[0];
+  if (stage === "loading") return <main className="narrow" style={{ paddingTop: "20vh" }}><p>Opening your interview…</p></main>;
+  if (stage === "error")
+    return (
+      <main className="narrow" style={{ paddingTop: "18vh" }}>
+        <Brand />
+        <h1 style={{ fontSize: 36, marginTop: 28 }}>This interview link isn&apos;t working.</h1>
+        <p style={{ marginTop: 12 }}>It may have been mistyped, or the interview may have been removed. Please use the link from your invitation, or contact the person who sent it.</p>
+      </main>
+    );
 
   if (stage === "consent")
     return (
-      <main className="wrap fade-in" style={{ maxWidth: 640, paddingTop: "10vh" }}>
-        <div className="brand" style={{ marginBottom: 32 }}><i />Cadence</div>
-        <div className="tiny">Before we start</div>
-        <h1 style={{ fontSize: 40, margin: "8px 0 18px" }}>You will be speaking with an AI.</h1>
-        <div className="card stack">
-          {s.consent.text.map((t: string, i: number) => (
-            <div key={i} className="row" style={{ alignItems: "flex-start" }}>
-              <span className="pill violet" style={{ minWidth: 26, justifyContent: "center" }}>{i + 1}</span>
-              <span style={{ lineHeight: 1.55 }}>{t}</span>
-            </div>
-          ))}
-        </div>
+      <main className="narrow fade-in" style={{ paddingTop: "7vh", paddingBottom: 64 }}>
+        <Brand />
+        <h1 style={{ fontSize: 40, margin: "28px 0 10px" }}>Hi {first}. Before we start: you&apos;ll be speaking with an AI.</h1>
+        <p>{s.title} · about {s.duration_min} minutes · voice only, no camera.</p>
+
+        <ol style={{ margin: "22px 0 0", paddingLeft: 20, display: "grid", gap: 10 }}>
+          {s.consent.text.map((t: string, i: number) => <li key={i} style={{ paddingLeft: 4 }}>{t}</li>)}
+        </ol>
+
         {s.assessed_on?.length > 0 && (
-          <div className="card" style={{ marginTop: 14 }}>
-            <div className="tiny" style={{ marginBottom: 8 }}>What you will be assessed on</div>
-            {s.assessed_on.map((c: any, i: number) => (
-              <div key={i} style={{ padding: "4px 0" }}><b>{c.name}</b> <span className="dim">· {c.description}</span></div>
-            ))}
-            <div className="small dim" style={{ marginTop: 8 }}>Only what you say counts. Accent, speed, pauses and how you sound do not.</div>
-          </div>
+          <section className="panel" style={{ padding: "18px 20px", marginTop: 26 }}>
+            <h3>What Maya will ask about</h3>
+            <table className="kv" style={{ marginTop: 8 }}><tbody>
+              {s.assessed_on.map((c: any, i: number) => (
+                <tr key={i}><td style={{ color: "var(--ink)", fontWeight: 600 }}>{c.name}</td><td className="muted">{c.description}</td></tr>
+              ))}
+            </tbody></table>
+            <p className="small" style={{ margin: "10px 0 0" }}>Only what you say is assessed. Your accent, speed, pauses and how you sound are not.</p>
+          </section>
         )}
-        <label className="row" style={{ marginTop: 14, fontSize: 14, cursor: "pointer", alignItems: "flex-start" }}>
-          <input type="checkbox" checked={!!s.accommodation} onChange={async (e) => {
-            const v = e.target.checked;
-            await api(`/api/s/${token}/prefs`, { method: "POST", body: JSON.stringify({ accommodation: v }) });
-            setS({ ...s, accommodation: v });
-          }} />
-          <span>I'd like more time: longer pauses before Maya replies, 25% more time overall, and she won't talk over me. Useful if you stammer, think aloud, or are speaking in a second language. It is not shown as a mark against you.</span>
-        </label>
-        <label className="row" style={{ marginTop: 22, color: "var(--ink)", fontSize: 15, cursor: "pointer" }}>
-          <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-          I understand I am talking to an AI, and I agree to be recorded for this interview.
-        </label>
-        <div className="row" style={{ marginTop: 18 }}>
-          <button className="btn primary" disabled={!agree} onClick={consent}>I agree, continue</button>
-          <span className="small dim">Nothing is recorded until you agree. Consent version {s.consent.version}.</span>
+
+        <div style={{ display: "grid", gap: 16, marginTop: 26 }}>
+          <label className="check">
+            <input type="checkbox" checked={!!s.accommodation} onChange={async (e) => {
+              const v = e.target.checked;
+              await api(`/api/s/${token}/prefs`, { method: "POST", body: JSON.stringify({ accommodation: v }) });
+              setS({ ...s, accommodation: v });
+            }} />
+            <span><b>Give me more time.</b> Longer pauses before Maya replies, 25% more time overall, and she won&apos;t talk over you.
+              Useful if you stammer, think aloud, or are speaking in a second language. It is never counted against you.</span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+            <span><b>I understand I&apos;m talking to an AI, and I agree to be recorded for this interview.</b></span>
+          </label>
         </div>
-        <div className="small" style={{ marginTop: 22 }}>
+
+        <div className="row wrapflex" style={{ marginTop: 22 }}>
+          <button className="btn primary lg" disabled={!agree} onClick={consent}>Agree and check my microphone</button>
+          <span className="small dim">Nothing is recorded until you agree.</span>
+        </div>
+
+        <p className="small" style={{ marginTop: 28, paddingTop: 18, borderTop: "1px solid var(--line)" }}>
           {s.human_requested
-            ? <span className="dim">You asked to speak with a person. The hiring team has been told and will contact you.</span>
-            : <>Rather talk to a person? <a href="#" style={{ textDecoration: "underline", color: "var(--amber)" }} onClick={async (e) => { e.preventDefault(); await api(`/api/s/${token}/prefs`, { method: "POST", body: JSON.stringify({ human: true }) }); setS({ ...s, human_requested: true }); }}>Ask the hiring team for a human interview</a>. You can still do this one if you like; nothing counts against you either way.</>}
-        </div>
+            ? "You asked to speak with a person. The hiring team has been told and will contact you."
+            : <>Would you rather talk to a person?{" "}
+              <button className="btn ghost sm" style={{ color: "var(--cand)", padding: "2px 4px", textDecoration: "underline", textUnderlineOffset: 3 }}
+                onClick={async () => { await api(`/api/s/${token}/prefs`, { method: "POST", body: JSON.stringify({ human: true }) }); setS({ ...s, human_requested: true }); }}>
+                Ask the hiring team for a human interview</button>. You can still do this one; neither choice counts against you.</>}
+        </p>
+        <p className="tiny">Consent text version {s.consent.version}.</p>
       </main>
     );
 
   if (stage === "check")
     return (
-      <main className="wrap fade-in" style={{ maxWidth: 640, paddingTop: "10vh" }}>
-        <div className="brand" style={{ marginBottom: 32 }}><i />Cadence</div>
-        <div className="tiny">Sound check</div>
-        <h1 style={{ fontSize: 40, margin: "8px 0 18px" }}>{s.status === "live" ? `Welcome back, ${s.name.split(" ")[0]}.` : `Say something, ${s.name.split(" ")[0]}.`}</h1>
-        {s.status === "live" && <p>Your interview was saved exactly where it stopped, and the clock was paused while you were away. Check your mic and carry on.</p>}
-        <div className="card stack">
-          <div className="bar" style={{ height: 12 }}><i style={{ width: `${Math.round(mic * 100)}%`, transition: "width .08s" }} /></div>
-          {micErr ? <p className="err">{micErr}</p> : <p className="small">{mic > 0.08 ? "We can hear you." : "Waiting to hear you…"}</p>}
-          <ul className="small muted" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.8 }}>
-            <li>Headphones help Maya hear you, not herself.</li>
-            <li>You can interrupt Maya at any time, just start talking.</li>
-            <li>Ask her to repeat or rephrase whenever you need. That never counts against you.</li>
-            <li>If your connection drops, reopen this page. You will continue where you left off.</li>
-          </ul>
+      <main className="narrow fade-in" style={{ paddingTop: "7vh", paddingBottom: 64 }}>
+        <Brand />
+        <h1 style={{ fontSize: 40, margin: "28px 0 10px" }}>{s.status === "live" ? `Welcome back, ${first}.` : "Say a few words, so we know Maya can hear you."}</h1>
+        {s.status === "live" && <p>Your interview was saved exactly where it stopped, and the clock paused while you were away.</p>}
+        <div className="panel" style={{ padding: 20, marginTop: 18 }}>
+          <div className="bar" style={{ height: 10 }}><i style={{ width: `${Math.round(mic * 100)}%`, background: mic > 0.08 ? "var(--cand)" : "var(--line2)", transition: "width .08s" }} /></div>
+          <p className="small" style={{ margin: "10px 0 0", color: micErr ? "var(--bad)" : mic > 0.08 ? "var(--cand)" : "var(--ink2)", fontWeight: 600 }}>
+            {micErr || (mic > 0.08 ? "Maya can hear you." : "Listening for your voice…")}
+          </p>
         </div>
-        <div className="row" style={{ marginTop: 18 }}>
-          <button className="btn primary" onClick={begin} disabled={!!micErr}>{s.status === "live" ? "Resume the interview" : "Start the interview"}</button>
-          <span className="small dim">{s.duration_min} minutes · {s.title}</span>
+        <ul style={{ margin: "22px 0 0", paddingLeft: 20, display: "grid", gap: 8, color: "var(--ink2)" }}>
+          <li>Headphones help Maya hear you rather than herself.</li>
+          <li>Interrupt her any time: just start talking.</li>
+          <li>Ask her to repeat or rephrase whenever you like. It never counts against you.</li>
+          <li>If your connection drops, reopen this link. You&apos;ll continue where you left off.</li>
+          {s.accommodation && <li>You asked for more time: Maya will wait longer before replying.</li>}
+        </ul>
+        <div className="row wrapflex" style={{ marginTop: 24 }}>
+          <button className="btn primary lg" onClick={begin} disabled={!!micErr}>{s.status === "live" ? "Resume the interview" : "Start the interview"}</button>
+          <span className="small dim">{s.title} · {s.duration_min} minutes</span>
         </div>
       </main>
     );
 
   if (stage === "done")
     return (
-      <main className="wrap fade-in" style={{ maxWidth: 640, paddingTop: "16vh", textAlign: "center" }}>
-        <div className="brand" style={{ justifyContent: "center", marginBottom: 32 }}><i />Cadence</div>
-        <h1 style={{ fontSize: 44 }}>Thank you.</h1>
-        <p>Your interview is complete. A member of the hiring team will review the conversation and get back to you.</p>
+      <main className="narrow fade-in" style={{ paddingTop: "8vh", paddingBottom: 64 }}>
+        <Brand />
+        <h1 style={{ fontSize: 40, margin: "28px 0 10px" }}>Thank you{first ? `, ${first}` : ""}.</h1>
+        <p>Your interview is complete. A person on the hiring team reviews every conversation; the outcome will appear on this page.</p>
         <Receipt token={token} />
       </main>
     );
 
-  const visible = showAll ? lines : lines.slice(-3);
+  const last = lines[lines.length - 1];
+  const lastMaya = [...lines].reverse().find((l) => l.role === "ai");
+  const who: "ai" | "candidate" | "none" = phase === "speaking" ? "ai" : phase === "listening" ? "candidate" : "none";
+  const status =
+    phase === "speaking" ? "Maya is speaking" : phase === "listening" ? (s.accommodation ? "Your turn. Take all the time you need." : "Your turn. Take your time.")
+      : phase === "thinking" ? "Maya is thinking" : phase === "reconnecting" ? "Reconnecting. Your interview is saved." : phase === "blocked" ? "This interview continues in another tab." : "Connecting";
   const p50 = lat.length ? [...lat].sort((a, b) => a - b)[Math.floor(lat.length / 2)] : null;
   return (
-    <main style={{ height: "100vh", display: "grid", gridTemplateRows: "auto 1fr auto" }}>
-      <header className="wrap nav" style={{ width: "100%" }}>
-        <div className="row">
-          <div className="brand"><i />Cadence</div>
-          <span className="dim small">{s.title}</span>
-        </div>
-        <div className="row">
-          {prog[1] > 0 && (
-            <div className="row" style={{ gap: 5 }} title="Topics">
-              {Array.from({ length: prog[1] }).map((_, i) => (
-                <span key={i} style={{ width: 22, height: 4, borderRadius: 4, background: i < prog[0] ? "var(--amber)" : "var(--line)" }} />
-              ))}
-            </div>
-          )}
-          <span className="pill mono">{fmtTime(remaining)} left</span>
+    <main style={{ minHeight: "100vh", display: "grid", gridTemplateRows: "auto 1fr auto" }}>
+      <header className="nav" style={{ width: "100%" }}>
+        <div className="row" style={{ gap: 16 }}><Brand /><span className="small dim">{s.title}</span></div>
+        <div className="row small" style={{ gap: 18 }}>
+          {prog[1] > 0 && <span className="muted">Topic {Math.min(Math.max(prog[0], 1), prog[1])} of {prog[1]}</span>}
+          <span style={{ fontWeight: 600 }} aria-live="off">{fmtTime(remaining)} left</span>
         </div>
       </header>
 
-      <section style={{ display: "grid", gridTemplateColumns: "1fr", placeItems: "center", position: "relative", minHeight: 0 }}>
-        <div style={{ width: "min(56vh, 90vw)", height: "min(56vh, 90vw)" }}><Orb phase={phase} levels={levels} /></div>
-        <div style={{ position: "absolute", top: "6%", textAlign: "center" }}>
-          <span className={`pill ${phase === "reconnecting" ? "warn" : phase === "listening" ? "live" : "violet"}`}>
-            <span className="dot pulse" />{PHASE_LABEL[phase]}
-          </span>
+      <section className="narrow" style={{ width: "100%", maxWidth: 760, alignSelf: "center", paddingBottom: 24 }}>
+        <div aria-live="polite" style={{ fontFamily: "var(--display)", fontWeight: 600, fontSize: 22, color: who === "ai" ? "var(--maya)" : who === "candidate" ? "var(--cand)" : "var(--ink2)" }}>
+          {phase === "reconnecting" && <span className="dot pulse" style={{ marginRight: 8 }} />}{status}
         </div>
-        {note && <div className={`notice ${note.level === "warn" ? "warn" : ""}`} style={{ position: "absolute", bottom: 10 }}>{note.text}</div>}
+        <VoiceLine levels={levels} who={who} />
+        <div aria-live="polite" style={{ minHeight: 120 }}>
+          {lastMaya && <p style={{ fontSize: 24, lineHeight: 1.4, color: "var(--ink)", margin: 0, maxWidth: "none" }}>{lastMaya.text}{lastMaya.interrupted && <span className="small dim"> (you came in here)</span>}</p>}
+          {last && last.role === "candidate" && <p style={{ fontSize: 17, color: "var(--cand)", marginTop: 14 }}>You: {last.text}</p>}
+          {!lines.length && <p className="dim" style={{ fontSize: 18 }}>Maya will start in a moment.</p>}
+        </div>
+        {note && <div className={`notice ${note.level === "warn" ? "warn" : ""}`} style={{ marginTop: 16 }} role="status">{note.text}</div>}
       </section>
 
       <footer className="wrap" style={{ width: "100%", paddingBottom: 22 }}>
-        <div ref={scroller} className="card" style={{ maxHeight: showAll ? "38vh" : 190, overflow: "auto", padding: "14px 18px" }}>
-          {visible.map((l, i) => (
-            <div key={i} className="fade-in" style={{ display: "flex", gap: 12, padding: "5px 0", opacity: i < visible.length - 2 && !showAll ? 0.55 : 1 }}>
-              <span className="tiny" style={{ minWidth: 44, paddingTop: 3, color: l.role === "ai" ? "var(--amber)" : "var(--blue)" }}>{l.role === "ai" ? "Maya" : "You"}</span>
-              <span style={{ fontFamily: l.role === "ai" ? "var(--serif)" : "var(--sans)", fontSize: l.role === "ai" ? 17 : 15, lineHeight: 1.5 }}>
-                {l.text}{l.interrupted && <span className="dim small"> (you cut in here)</span>}
-              </span>
-            </div>
-          ))}
-          {!lines.length && <span className="dim">Maya will start in a moment…</span>}
-        </div>
-        <div className="row between" style={{ marginTop: 12 }}>
+        {budget > 0 && (
+          <div style={{ marginBottom: 14 }}>
+            <Tape segs={segs} total={budget} now={elapsed} height={22} live />
+            <div className="row between small dim" style={{ marginTop: 6 }}><TapeKey /><span>the bar is your whole interview; it fills as you talk</span></div>
+          </div>
+        )}
+        {showAll && (
+          <div ref={scroller} className="panel" style={{ maxHeight: "34vh", overflow: "auto", padding: "12px 18px", marginBottom: 12 }}>
+            {lines.map((l, i) => (
+              <p key={i} style={{ margin: "6px 0", maxWidth: "none", color: "var(--ink)" }}>
+                <b style={{ color: l.role === "ai" ? "var(--maya)" : "var(--cand)" }}>{l.role === "ai" ? "Maya" : "You"}:</b> {l.text}
+              </p>
+            ))}
+          </div>
+        )}
+        <div className="row between wrapflex">
           <div className="row small dim">
-            <button className="btn ghost sm" onClick={() => setShowAll(!showAll)}>{showAll ? "Less" : "Full transcript"}</button>
-            {p50 !== null && <span title="Median time from the end of your answer to Maya's first word">reply time {(p50 / 1000).toFixed(1)} s</span>}
+            <button className="btn ghost sm" onClick={() => setShowAll(!showAll)} aria-expanded={showAll}>{showAll ? "Hide transcript" : "Show transcript"}</button>
+            {p50 !== null && <span title="Median time from the end of your answer to Maya's first word">Maya replies in about {(p50 / 1000).toFixed(1)} s</span>}
           </div>
           <div className="row">
             {chaos && (
               <>
-                <span className="pill bad">chaos</span>
-                <button className="btn sm danger" onClick={() => client.current?.simulateDrop()}>Drop connection</button>
-                <button className="btn sm danger" onClick={() => location.reload()}>Refresh tab</button>
+                <span className="pill bad">chaos mode</span>
+                <button className="btn sm" onClick={() => client.current?.simulateDrop()}>Drop the connection</button>
+                <button className="btn sm" onClick={() => location.reload()}>Refresh the tab</button>
               </>
             )}
-            <button className="btn sm danger" onClick={() => confirm("End the interview now? You can't restart it.") && client.current?.endInterview()}>End interview</button>
+            <button className="btn sm danger" onClick={() => confirm("End the interview now? You won't be able to restart it.") && client.current?.endInterview()}>End interview</button>
           </div>
         </div>
       </footer>
