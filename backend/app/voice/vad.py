@@ -17,11 +17,13 @@ class Utterance:
     speech_ms: int
     silence_ms: int               # trailing silence that was waited out: the endpointing cost, reported in metrics
     forced: bool = False
+    partial: bool = False         # a pause snapshot, for speculative transcription; the turn may continue
 
 
 class Endpointer:
-    def __init__(self, silence_ms: int = 800, max_utt_s: float = 50.0, min_speech_ms: int = 280, start_ms: int = 100):
+    def __init__(self, silence_ms: int = 800, max_utt_s: float = 50.0, min_speech_ms: int = 280, start_ms: int = 100, pause_ms: int = 380):
         self.silence_frames = max(1, silence_ms // 20)
+        self.pause_frames = max(1, pause_ms // 20)
         self.max_frames = int(max_utt_s * 1000 / 20)
         self.min_speech_frames = min_speech_ms // 20
         self.start_frames = start_ms // 20
@@ -81,6 +83,9 @@ class Endpointer:
             self._silent_run = 0
         else:
             self._silent_run += 1
+            if self._silent_run == self.pause_frames and self._silent_run < self.silence_frames and self._voiced >= self.min_speech_frames:
+                frames = self._frames[: len(self._frames) - max(0, self._silent_run - 8)]
+                return Utterance(b"".join(frames), self._voiced * 20, self._silent_run * 20, partial=True)
         if self._silent_run >= self.silence_frames or len(self._frames) >= self.max_frames:
             forced = self._silent_run < self.silence_frames
             frames = self._frames[: len(self._frames) - max(0, self._silent_run - 8)]   # keep a short tail

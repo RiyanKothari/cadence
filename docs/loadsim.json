@@ -1,0 +1,44 @@
+[
+  {
+    "concurrent": 10,
+    "replies": 94,
+    "reply_p50_ms": 2352,
+    "reply_p95_ms": 2568,
+    "loop_lag_p99_ms": 16.0,
+    "wall_s": 44,
+    "live_peak": 10,
+    "errors": {
+      "replies": 94,
+      "barge_ins": 2,
+      "evaluations": 9
+    }
+  },
+  {
+    "concurrent": 50,
+    "replies": 452,
+    "reply_p50_ms": 2572,
+    "reply_p95_ms": 4005,
+    "loop_lag_p99_ms": 75.1,
+    "wall_s": 47,
+    "live_peak": 50,
+    "errors": {
+      "replies": 551,
+      "barge_ins": 14,
+      "evaluations": 60
+    }
+  },
+  {
+    "concurrent": 100,
+    "replies": 429,
+    "reply_p50_ms": 4736,
+    "reply_p95_ms": 8634,
+    "loop_lag_p99_ms": 237.7,
+    "wall_s": 47,
+    "live_peak": 100,
+    "errors": {
+      "replies": 981,
+      "barge_ins": 41,
+      "evaluations": 61
+    }
+  }
+]

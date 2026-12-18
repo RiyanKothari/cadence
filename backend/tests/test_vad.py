@@ -4,11 +4,11 @@ from app.providers.audio import silence, tone
 from app.voice.vad import Endpointer
 
 
-def feed_all(ep, pcm):
+def feed_all(ep, pcm, partials=False):
     out = []
     for i in range(0, len(pcm), 1280):
         out += ep.feed(pcm[i:i + 1280])
-    return out
+    return out if partials else [u for u in out if not u.partial]
 
 
 def test_one_utterance_with_endpoint_cost():
@@ -40,3 +40,10 @@ def test_long_monologue_is_force_cut():
     ep = Endpointer(max_utt_s=2.0)
     out = feed_all(ep, tone(5.0))
     assert out and out[0].forced
+
+
+def test_pause_snapshot_precedes_final_with_same_speech():
+    ep = Endpointer(silence_ms=800, pause_ms=380)
+    out = feed_all(ep, silence(0.5) + tone(1.5) + silence(1.2), partials=True)
+    assert [u.partial for u in out] == [True, False]
+    assert out[0].speech_ms == out[1].speech_ms       # nothing new was said: the speculative transcript is reused

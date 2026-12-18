@@ -27,8 +27,17 @@ def engine():
     global _engine, _maker
     if _engine is None:
         url = _url(get_settings().database_url)
-        kw = {} if url.startswith("sqlite") else {"pool_size": 10, "max_overflow": 20, "pool_pre_ping": True}
+        kw = {"connect_args": {"timeout": 30}} if url.startswith("sqlite") else {"pool_size": 20, "max_overflow": 30, "pool_pre_ping": True}
         _engine = create_async_engine(url, **kw)
+        if url.startswith("sqlite"):
+            from sqlalchemy import event
+
+            @event.listens_for(_engine.sync_engine, "connect")
+            def _wal(conn, _):            # local dev and tests only; production is Postgres
+                cur = conn.cursor()
+                cur.execute("PRAGMA journal_mode=WAL")
+                cur.execute("PRAGMA synchronous=NORMAL")
+                cur.close()
         _maker = async_sessionmaker(_engine, expire_on_commit=False)
     return _engine
 

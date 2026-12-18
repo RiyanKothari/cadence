@@ -109,6 +109,7 @@ class LiveSession:
         self.close_after_play = False
         self.barge_flag = False
         self.flags: list[str] = []
+        self.spec: tuple[int, asyncio.Task] | None = None   # speculative transcription started at a pause
 
     # ----------------------------------------------------------------------------------------------- plumbing
     async def send(self, obj: dict) -> None:
@@ -318,6 +319,13 @@ class LiveSession:
     async def on_audio(self, pcm: bytes) -> None:
         was_speaking = self.ep.speaking
         for utt in self.ep.feed(pcm):
+            if utt.partial:
+                # Speculative turn-taking: transcribe at the first pause. If the candidate is really done, the
+                # transcript is ready by the time the endpoint fires; if they carry on, it is thrown away.
+                if self.spec:
+                    self.spec[1].cancel()
+                self.spec = (utt.speech_ms, asyncio.create_task(self.d.stt.transcribe(utt.pcm, self._lang())))
+                continue
             await self.on_utterance(utt)
         if self.ep.speaking:
             self.last_voice_at = _now()
@@ -375,8 +383,15 @@ class LiveSession:
         m: dict = {"endpoint_ms": utt.silence_ms}
         try:
             t0 = _now()
+            spec, self.spec = self.spec, None
             try:
-                text = await self.d.stt.transcribe(utt.pcm, self._lang())
+                if spec and spec[0] == utt.speech_ms and not spec[1].cancelled():
+                    text = await spec[1]
+                    m["speculative"] = True
+                else:
+                    if spec:
+                        spec[1].cancel()
+                    text = await self.d.stt.transcribe(utt.pcm, self._lang())
             except Exception:
                 self.d.counters["stt_errors"] += 1
                 text = ""

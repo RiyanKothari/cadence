@@ -79,7 +79,7 @@ export default function Architecture() {
           </Svg>
         </Sec>
 
-        <Sec n="2 · One reply" title="From the end of an answer to Maya's first word" lead="The answer ends when 800 ms of silence follow speech (an adaptive energy endpointer that learns the room). The clip goes to Prisma; the graph assesses it; the LLM's reply streams, and the first complete sentence is sent to Timbre while the rest is still being written. If nothing is ready after 1.15 s, a pre-synthesised 'mm-hm' plays, so silence never feels dead. Each stage is timed on every reply and shown on the ops page.">
+        <Sec n="2 · One reply" title="From the end of an answer to Maya's first word" lead="The answer ends when 800 ms of silence follow speech (an adaptive energy endpointer that learns the room). At the first 380 ms pause the clip is already sent to Prisma speculatively: if the candidate was done, the transcript is ready when the endpoint fires; if they carry on, it is discarded. The graph then assesses the answer; the LLM's reply streams, and the first complete sentence is sent to Timbre while the rest is still being written. If nothing is ready after 1.15 s, a pre-synthesised 'mm-hm' plays, so silence never feels dead. Each stage is timed on every reply and shown on the ops page.">
           <Svg h={210}>
             {[["endpoint", 0, 800, C.grey], ["Prisma STT", 800, 380, C.green], ["assess + decide", 1180, 420, C.violet], ["LLM → 1st sentence", 1600, 450, C.violet], ["Timbre 1st sentence", 2050, 420, C.green]].map(([t, a, w, c]: any) => (
               <g key={t}>
@@ -143,6 +143,7 @@ export default function Architecture() {
         </Sec>
 
         <Sec n="6 · Scale" title="From one worker to 10,000 concurrent interviews" lead="A live interview costs a worker one WebSocket, a 20 ms numpy endpointer and a few awaits: it is I/O-bound. Event-loop lag is exported as the saturation signal; the load simulator measures how many interviews one worker holds before lag grows. Because no state lives in a worker, scaling out is adding replicas behind a WebSocket-aware load balancer, autoscaled on live sessions per worker.">
+          <div className="notice small">Measured with <code>tools/loadsim.py</code> on one laptop process (simulated candidates in the same event loop as the server, SQLite, provider delays modelled on measured Prisma/Timbre/LLM times): 10 concurrent interviews, reply p50 2.35 s, loop lag p99 16 ms; 50 concurrent, p50 2.57 s, p95 4.0 s, lag p99 75 ms; at 100 the single loop saturates (p50 4.7 s, lag p99 238 ms). So one worker process is sized at about 40 live interviews, and 10,000 concurrent is about 250 worker processes: a horizontal problem, not an architectural one.</div>
           <div className="grid g3">
             {[
               ["Workers", "Stateless; any replica can resume any interview. Autoscale on live-sessions-per-worker and loop lag p99. Drain on deploy: send 'closing', clients reconnect elsewhere."],
