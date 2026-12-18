@@ -66,9 +66,9 @@ export default function Ops() {
                   <h3>Where the time goes</h3>
                   <table className="small kv"><tbody>
                     <tr><td>Endpointing (silence waited)</td><td className="num">{ms(d.latency.endpoint_p50_ms)} median</td></tr>
-                    <tr><td>Speech-to-text (Prisma)</td><td className="num">{ms(d.latency.stt_p50_ms)} median · {ms(d.stage_p95_ms.stt)} p95</td></tr>
+                    <tr><td>Speech-to-text ({/fake/i.test(d.providers?.stt?.provider || "") ? "offline stand-in" : "Prisma"})</td><td className="num">{ms(d.latency.stt_p50_ms)} median · {ms(d.stage_p95_ms.stt)} p95</td></tr>
                     <tr><td>Assessment (one model call: describe, decide, write lines)</td><td className="num">{ms(d.latency.llm_first_p50_ms)} median · {ms(d.stage_p95_ms.llm_first)} p95</td></tr>
-                    <tr><td>Text-to-speech, first sentence (Timbre, cached lines instant)</td><td className="num">{ms(d.latency.tts_first_p50_ms)} median · {ms(d.stage_p95_ms.tts_first)} p95</td></tr>
+                    <tr><td>Text-to-speech, first sentence ({/fake/i.test(d.providers?.tts?.provider || "") ? "offline stand-in" : "Timbre"}, cached lines instant)</td><td className="num">{ms(d.latency.tts_first_p50_ms)} median · {ms(d.stage_p95_ms.tts_first)} p95</td></tr>
                     <tr><td>Event-loop lag (worker saturation)</td><td className="num">{ms(d.loop_lag?.p50_ms)} p50 · {ms(d.loop_lag?.p99_ms)} p99</td></tr>
                   </tbody></table>
                 </div>
@@ -92,6 +92,8 @@ export default function Ops() {
                       {Object.entries(d.counters).map(([k, v]: any) => <tr key={k}><td>{k.replaceAll("_", " ")}</td><td className="num">{v}</td></tr>)}
                       <tr><td>LLM</td><td className="num">{d.llm} {d.llm_ok === false ? <span className="pill bad">unreachable: interviews run on scripted lines; evaluations wait</span> : d.llm_ok ? <span className="pill good">reachable</span> : null}</td></tr>
                       {d.providers.tts.cache && <tr><td>TTS cache hits / misses</td><td className="num">{d.providers.tts.cache.hits} / {d.providers.tts.cache.misses}</td></tr>}
+                      {d.llm_lanes && <tr><td>Model calls in flight</td><td className="num">live {d.llm_lanes.live ?? 0} · setup {d.llm_lanes.interactive ?? 0} · scoring {d.llm_lanes.background ?? 0}{d.llm_lanes.background_queued ? ` (${d.llm_lanes.background_queued} queued behind live answers)` : ""}</td></tr>}
+                      {d.counters?.assess_fallbacks > 0 && <tr><td>Replies on the plan&apos;s own words (model too slow)</td><td className="num">{d.counters.assess_fallbacks}</td></tr>}
                       <tr><td>STT / TTS</td><td className="num">{d.providers.stt.provider} / {d.providers.tts.provider}</td></tr>
                       {d.providers.stt.queue_wait_s != null && <tr><td>Queued behind provider key limit</td><td className="num">{d.providers.stt.queue_wait_s.toFixed(1)} s</td></tr>}
                     </tbody></table>
