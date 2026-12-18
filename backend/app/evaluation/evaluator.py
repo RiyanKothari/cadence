@@ -33,6 +33,9 @@ def _transcript(turns: list[models.Turn]) -> tuple[str, dict]:
             heard = t.spoken_text if t.interrupted else t.text
             if heard:
                 lines.append(f"[Interviewer] {heard}")
+        elif (getattr(t, "assessment", None) or {}).get("unclear"):
+            # Audio too poor to trust the words; the candidate was asked to repeat. Never evidence either way.
+            lines.append("[candidate's audio was unclear here; they were asked to repeat, and this is not scored]")
         else:
             ids[t.id] = t
             lines.append(f"[turn_id={t.id}] <candidate>{t.text}</candidate>")
@@ -198,7 +201,7 @@ async def load(session_id: str):
         sess = (await s.execute(select(models.Session).where(models.Session.id == session_id)
                                 .options(selectinload(models.Session.turns), selectinload(models.Session.interview)))).scalar_one()
         turns = [SimpleNamespace(id=t.id, seq=t.seq, role=t.role, text=t.text, spoken_text=t.spoken_text, interrupted=t.interrupted,
-                                 started_s=t.started_s) for t in sess.turns]
+                                 started_s=t.started_s, assessment=t.assessment or {}) for t in sess.turns]
         return sess.interview, turns, dict(sess.agent_state or {}), list(sess.integrity_flags or []), sess.candidate_name
 
 

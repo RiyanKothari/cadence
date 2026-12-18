@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     nudge_after_s: float = 14.0
     assess_timeout_s: float = 9.0     # past this, the turn runs on the plan's own words rather than keep the candidate waiting
     eval_samples: int = 3
+    audio_retention_days: int = 90      # voice recordings are deleted after this; transcripts and scores stay for the hiring record
     max_utterance_s: float = 50.0
 
 

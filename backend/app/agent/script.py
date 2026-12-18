@@ -25,6 +25,7 @@ T = {
         "redirect": "I'm only able to run the interview questions, so let's keep to those.",
         "redirect_q": "I can't help with that one, but the hiring team will be happy to answer it later.",
         "empty": "Sorry, I didn't catch that. Could you say it again?",
+        "unclear": "Sorry, your audio broke up a little there, so I'd rather not guess. Could you say that again, maybe a little closer to the mic?",
         "nudge1": "Take your time. I'm here whenever you're ready.",
         "nudge2": "Would it help if I put the question differently?",
         "resume": "Sorry, we got cut off for a moment. Where we were:",
@@ -48,6 +49,7 @@ T = {
         "redirect": "मैं सिर्फ़ इंटरव्यू के सवाल पूछ सकती हूँ, तो चलिए उन्हीं पर रहते हैं।",
         "redirect_q": "इसका जवाब हायरिंग टीम आपको बाद में दे देगी।",
         "empty": "माफ़ कीजिए, मैं सुन नहीं पाई। क्या आप दोबारा बोलेंगे?",
+        "unclear": "माफ़ कीजिए, आपकी आवाज़ थोड़ी कट रही थी, इसलिए मैं अंदाज़ा नहीं लगाना चाहती। क्या आप माइक के थोड़ा पास आकर दोबारा बोलेंगे?",
         "nudge1": "आराम से सोचिए, मैं यहीं हूँ।",
         "nudge2": "क्या मैं सवाल को दूसरे तरीके से पूछूँ?",
         "resume": "माफ़ कीजिए, कनेक्शन कुछ पल के लिए टूट गया था। हम यहाँ थे:",
@@ -88,14 +90,28 @@ def generic_probe(gaps: list[str], lang: str) -> str:
 def _clean_line(s: str, limit: int) -> str:
     s = re.sub(r"[*_#`>\[\]]", "", (s or "")).strip()
     s = re.sub(r"\s+", " ", s)
+    s = re.sub(r"\bi\b", "I", s)
     return s[:limit].strip()
+
+
+# An acknowledgement shows Maya listened; it must never tell the candidate how they are doing. Praise in one
+# interview and not another is itself a bias, and candidates tune their answers to it.
+JUDGING = re.compile(r"\b(great|excellent|perfect|impressive|amazing|awesome|fantastic|brilliant|wonderful|good (?:answer|job|point)|"
+                     r"well done|nice|love that|wrong|incorrect|not quite|bad|weak|strong answer|correct)\b|बहुत (?:अच्छा|बढ़िया)|शानदार|गलत", re.I)
+
+
+def neutral_ack(s: str) -> str:
+    s = _clean_line(s, 140)
+    if not s or "?" in s or len(s.split()) > 14 or JUDGING.search(s):
+        return ""
+    return s if s[-1] in ".!।" else s + "."
 
 
 def render(d, *, lang: str, name: str = "", minutes: int = 15, seq: int = 0, simple: str = "", ended_by: str = "") -> list[str]:
     """The sentences Maya speaks for directive `d`."""
     t = T.get(lang, T["en-IN"])
     a = d.assessment or {}
-    ack = _clean_line(a.get("ack", ""), 140)
+    ack = neutral_ack(a.get("ack", ""))
     q = d.question
     if d.act == "open":
         first = (" " + name.split()[0]) if name.strip() else ""
@@ -119,6 +135,8 @@ def render(d, *, lang: str, name: str = "", minutes: int = 15, seq: int = 0, sim
         return [lead, q]
     if d.act == "empty":
         return [t["empty"]]
+    if d.act == "unclear":
+        return [t["unclear"]]
     if d.act == "nudge":
         return [t["nudge2"], simple or q] if a.get("nudge", 1) >= 2 else [t["nudge1"]]
     if d.act == "resume":

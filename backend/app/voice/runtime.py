@@ -111,6 +111,7 @@ class LiveSession:
         self.flags: list[str] = []
         self.last_ai_text = ""
         self.name = ""
+        self.withdrawn = False                          # the candidate withdrew consent: write nothing more, ever
 
     # ----------------------------------------------------------------------------------------------- plumbing
     async def send(self, obj: dict) -> None:
@@ -152,7 +153,7 @@ class LiveSession:
             self.elapsed = float(sess.elapsed_s or 0.0)
             self.flags = list(sess.integrity_flags or [])
             self.status = sess.status
-            if not self.consented or self.status in ("completed", "abandoned"):
+            if not self.consented or self.status in ("completed", "abandoned", "withdrawn"):
                 return True
             sess.connections = (sess.connections or 0) + 1
             self.epoch = sess.connections
@@ -187,6 +188,8 @@ class LiveSession:
 
     async def save(self, **extra) -> bool:
         """Persist agent state. Returns False if another connection has taken this interview over."""
+        if self.withdrawn:
+            return False
         async with db.session() as s:
             sess = await s.get(models.Session, self.sid)
             if sess.connections != self.epoch:
@@ -200,6 +203,8 @@ class LiveSession:
         return True
 
     async def add_turn(self, role: str, text: str = "", **kw) -> models.Turn:
+        if self.withdrawn:
+            raise asyncio.CancelledError()
         self.seq += 1
         t = models.Turn(session_id=self.sid, seq=self.seq, role=role, text=text, **kw)
         async with db.session() as s:
@@ -208,6 +213,8 @@ class LiveSession:
         return t
 
     async def update_turn(self, turn_id: str, **kw) -> None:
+        if self.withdrawn:
+            return
         async with db.session() as s:
             t = await s.get(models.Turn, turn_id)
             if t:
@@ -233,7 +240,7 @@ class LiveSession:
             await self.send({"t": "error", "code": "no_consent"})
             await self.ws.close(4403)
             return
-        if self.status in ("completed", "abandoned"):
+        if self.status in ("completed", "abandoned", "withdrawn"):
             await self.send({"t": "ended", "reason": "already_complete"})
             await self.ws.close(1000)
             return
@@ -426,7 +433,8 @@ class LiveSession:
             if spec:
                 spec[1].cancel()
             task, reused = asyncio.create_task(self._stt(utt.pcm)), False
-        self.inflight["parts"].append({"pcm": utt.pcm, "speech_ms": utt.speech_ms, "task": task, "speculative": reused})
+        self.inflight["parts"].append({"pcm": utt.pcm, "speech_ms": utt.speech_ms, "task": task, "speculative": reused,
+                                       "snr_db": utt.snr_db, "clip_pct": utt.clip_pct})
         self.inflight.update(last_utt=utt, end_at=end_at, held_by_voice=False)
         if utt.forced:
             # A monologue longer than one STT request: keep listening, answer when they actually stop.
@@ -510,6 +518,8 @@ class LiveSession:
                     d = await self.d.brain.decide(text="", **self.kw())
                     await self.reply(d, m)
                 return
+            audio = self.audio_quality(inf["parts"], text, speech_ms)
+            m["audio"] = audio
             if inf["turn_id"]:
                 await self.update_turn(inf["turn_id"], text=text, audio=pcm, duration_s=round(speech_ms / 1000, 1))
             else:
@@ -524,6 +534,16 @@ class LiveSession:
                 self.inflight = None
                 await self.speak_remainder()
                 return
+            if audio["poor"] and self.st.get("unclear_asks", 0) < 2 and not self.st.get("wrapped"):
+                # Never judge what we could not hear: ask again, and keep this answer out of the score.
+                self.st["unclear_asks"] = self.st.get("unclear_asks", 0) + 1
+                self.d.counters["unclear_audio_asks"] += 1
+                await self.update_turn(turn_id, assessment={"audio": audio, "unclear": True, "decision": "unclear",
+                                                            "reason": f"audio too poor to judge ({audio['why']}); asked to repeat, not scored"})
+                await self.save()
+                self.inflight = None
+                await self.reply(Directive("unclear", topic_id=self.st.get("current"), reason="audio unclear"), m)
+                return
             await self.respond_to(text, turn_id, m)
             self.inflight = None
         except asyncio.CancelledError:
@@ -535,6 +555,23 @@ class LiveSession:
             await self.send({"t": "notice", "level": "warn", "text": "Sorry, I lost my train of thought. Could you say that again?"})
         finally:
             fw.cancel()
+
+    @staticmethod
+    def audio_quality(parts: list[dict], text: str, speech_ms: int) -> dict:
+        """How well we could hear this answer. A noisy line, a clipping mic or a transcript far too short for the
+        speech behind it means the words on record may not be what the candidate said."""
+        total = max(sum(p["speech_ms"] for p in parts), 1)
+        snr = round(sum(p.get("snr_db", 0) * p["speech_ms"] for p in parts) / total, 1)
+        clip = round(max((p.get("clip_pct", 0) for p in parts), default=0), 2)
+        wps = round(len(words(text)) / max(speech_ms / 1000, 0.1), 2)
+        why = []
+        if snr and snr < 8:
+            why.append(f"background noise close to speech level ({snr} dB)")
+        if clip > 1.5:
+            why.append(f"microphone clipping on {clip}% of samples")
+        if speech_ms >= 3000 and wps < 0.35:
+            why.append(f"only {len(words(text))} words heard in {speech_ms / 1000:.0f} s of speech")
+        return {"snr_db": snr, "clip_pct": clip, "wps": wps, "poor": bool(why), "why": "; ".join(why)}
 
     async def respond_to(self, text: str, turn_id: str, m: dict) -> None:
         self.barge_flag = False
@@ -552,7 +589,8 @@ class LiveSession:
             if f not in self.flags:
                 self.flags.append(f)
         await self.update_turn(turn_id, assessment={**{k: v for k, v in d.assessment.items() if k not in ("ack", "probe", "readback")},
-                                                     "decision": d.act, "reason": d.reason, "flags": d.flags},
+                                                     "decision": d.act, "reason": d.reason, "flags": d.flags,
+                                                     **({"audio": m["audio"]} if m.get("audio") else {})},
                                topic_id=self.st.get("current") or "")
         await self.send({"t": "progress", "topic": len(self.st["covered"]) + (0 if self.st.get("wrapped") else 1),
                          "topics": len(self.st["order"]), "elapsed_s": round(self.elapsed, 1)})

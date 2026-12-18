@@ -36,6 +36,16 @@ export default function Ops() {
           <div className="row between"><div><div className="tiny">Operations</div><h1 style={{ fontSize: 40 }}>Conversation quality, live</h1></div><span className="pill live"><span className="dot pulse" />refreshing every 3 s</span></div>
           {d && (
             <>
+              <div className="card" style={{ marginBottom: 18 }}>
+                <div className="tiny" style={{ marginBottom: 8 }}>Needs attention</div>
+                {d.attention?.length ? d.attention.map((a: any, i: number) => (
+                  <div key={i} className="row" style={{ gap: 10, padding: "6px 0", alignItems: "baseline" }}>
+                    <span className={`pill ${a.level}`}>{a.level === "bad" ? "act now" : "watch"}</span>
+                    <span>{a.text}</span>
+                    {a.session_id && <a className="small" href={`/recruiter/sessions/${a.session_id}`}>open</a>}
+                  </div>
+                )) : <span className="small dim">Nothing. Every live interview is replying on time with clear audio.</span>}
+              </div>
               <div className="grid g4">
                 <div className="card"><div className="kpi">{d.live_now}</div><div className="tiny">interviews live on this worker</div></div>
                 <div className="card"><div className="kpi">{ms(d.latency.first_audio_p50_ms)}</div><div className="tiny">median reply time</div></div>

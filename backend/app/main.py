@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import selectinload
 
 from . import db, models
@@ -24,13 +24,19 @@ from .providers.audio import pcm_to_wav
 from .quality import pct, session_quality, summarize
 from .voice.runtime import LiveSession
 
-CONSENT_VERSION = "2026-12-a"
+CONSENT_VERSION = "2026-12-b"
 CONSENT_TEXT = [
     "You are about to speak with Maya, an AI interviewer. You are not speaking with a person.",
     "Your voice will be recorded and turned into text. Both are used only to evaluate you for this role.",
     "The AI does not make the hiring decision: a member of the hiring team reviews the conversation and decides.",
     "You can stop at any time. You can ask Maya to repeat or rephrase a question.",
+    "Afterwards you can see what was recorded about you, and withdraw your consent: that deletes your recording and transcript.",
+    "Voice recordings are deleted automatically {days} days after the interview.",
 ]
+
+
+def consent_text() -> list[str]:
+    return [x.format(days=get_settings().audio_retention_days) for x in CONSENT_TEXT]
 
 
 async def loop_lag(deps) -> None:
@@ -168,7 +174,7 @@ async def api_review(sid: str):
             raise HTTPException(404)
         turns = [{"id": t.id, "seq": t.seq, "role": t.role, "text": t.text, "spoken_text": t.spoken_text, "act": t.act, "interrupted": t.interrupted,
                   "started_s": t.started_s, "duration_s": t.duration_s, "has_audio": bool(t.audio),
-                  "reason": (t.assessment or {}).get("reason", ""), "quality": (t.assessment or {}).get("quality"), "flags": (t.assessment or {}).get("flags", [])}
+                  "reason": (t.assessment or {}).get("reason", ""), "quality": (t.assessment or {}).get("quality"), "flags": (t.assessment or {}).get("flags", []), "audio": (t.assessment or {}).get("audio"), "unclear": bool((t.assessment or {}).get("unclear"))}
                  for t in sess.turns]
         ev = sess.evaluation
         iv = sess.interview
@@ -252,6 +258,32 @@ async def api_turn_audio(tid: str):
     return Response(pcm_to_wav(t.audio), media_type="audio/wav")
 
 
+def attention(deps, recent, ev_status: dict) -> list[dict]:
+    """What a person on call should look at now, most urgent first. Each line names the action, not just the number."""
+    out = []
+    if getattr(deps, "llm_ok", None) is False:
+        out.append({"level": "bad", "text": "The language model is unreachable. Live interviews continue on scripted lines; evaluations are queued and will run when it returns."})
+    lag = (getattr(deps, "loop_lag", {}) or {}).get("p99_ms", 0)
+    if lag > 150:
+        out.append({"level": "bad", "text": f"Event-loop lag p99 is {lag:.0f} ms: this worker is saturated. Add a worker; sessions resume on any of them."})
+    if ev_status.get("failed"):
+        out.append({"level": "warn", "text": f"{ev_status['failed']} evaluation(s) failed. They retry automatically every 5 minutes."})
+    by_sess: dict[str, list[float]] = {}
+    for m in recent:
+        if m.first_audio_ms > 0:
+            by_sess.setdefault(m.session_id, []).append(m.first_audio_ms)
+    for ls in list(deps.live.values()):
+        who = ls.name or "a candidate"
+        slow = by_sess.get(getattr(ls, "sid", ""), [])[:6]
+        if len(slow) >= 3 and pct(slow, .5) > 3500:
+            out.append({"level": "warn", "session_id": ls.sid, "text": f"{who}: Maya is taking {pct(slow, .5) / 1000:.1f} s to reply (median of the last {len(slow)} turns)."})
+        if ls.st.get("unclear_asks", 0) >= 1:
+            out.append({"level": "warn", "session_id": ls.sid, "text": f"{who}: audio was too poor to judge {ls.st['unclear_asks']}x. Those answers are excluded from scoring."})
+        if getattr(ls, "epoch", 0) >= 3:
+            out.append({"level": "warn", "session_id": ls.sid, "text": f"{who}: connection dropped {ls.epoch - 1}x; the interview resumed each time."})
+    return out
+
+
 @app.get("/api/ops/summary", dependencies=[Depends(admin)])
 async def api_ops():
     deps = get_deps()
@@ -269,7 +301,7 @@ async def api_ops():
         inner = getattr(p, "inner", p)
         stats[name] = {"provider": type(inner).__name__, **getattr(inner, "stats", {}), **({"cache": p.stats} if inner is not p else {})}
     series = [round(m.first_audio_ms) for m in reversed(recent[:60]) if m.first_audio_ms > 0]
-    return {"loop_lag": getattr(deps, "loop_lag", {}), "llm_ok": getattr(deps, "llm_ok", None), "live_now": len(deps.live), "sessions": by_status, "evaluations": ev_status, "recommendations": recs, "reconnects_total": reconnects,
+    return {"attention": attention(deps, recent, ev_status),"loop_lag": getattr(deps, "loop_lag", {}), "llm_ok": getattr(deps, "llm_ok", None), "live_now": len(deps.live), "sessions": by_status, "evaluations": ev_status, "recommendations": recs, "reconnects_total": reconnects,
             "latency": summarize(list(recent)), "latency_series": series, "counters": dict(deps.counters), "providers": stats,
             "llm": deps.llm.name, "stage_p95_ms": {"stt": pct([m.stt_ms for m in recent if m.stt_ms], .95), "llm_first": pct([m.llm_first_ms for m in recent if m.llm_first_ms], .95),
                                                     "tts_first": pct([m.tts_first_ms for m in recent if m.tts_first_ms], .95)}}
@@ -309,7 +341,7 @@ async def api_session_public(token: str):
         raise HTTPException(404)
     iv = sess.interview
     return {"status": sess.status, "name": sess.candidate_name, "title": iv.title, "duration_min": iv.duration_min, "language": iv.language,
-            "consented": sess.consent_at is not None, "consent": {"version": CONSENT_VERSION, "text": CONSENT_TEXT},
+            "consented": sess.consent_at is not None, "consent": {"version": CONSENT_VERSION, "text": consent_text()},
             "remaining_s": max(0, round(iv.duration_min * 60 - sess.elapsed_s))}
 
 
@@ -331,6 +363,61 @@ async def api_consent(token: str, body: ConsentIn):
             if sess.status == "created":
                 sess.status = "consented"
             await s.commit()
+    return {"ok": True}
+
+
+async def _candidate_session(s, token: str) -> models.Session:
+    sess = (await s.execute(select(models.Session).where(models.Session.token == token)
+                            .options(selectinload(models.Session.turns), selectinload(models.Session.interview)))).scalar_one_or_none()
+    if not sess:
+        raise HTTPException(404)
+    return sess
+
+
+@app.get("/api/s/{token}/receipt")
+async def api_receipt(token: str):
+    """What the candidate can see about their own interview: exactly what was kept, and their own words.
+    Never the score or the notes; the link itself is the credential, as it was for the interview."""
+    async with db.session() as s:
+        sess = await _candidate_session(s, token)
+        ev = (await s.execute(select(models.Evaluation).where(models.Evaluation.session_id == sess.id))).scalar_one_or_none()
+    turns = sorted(sess.turns, key=lambda t: t.seq)
+    ended = sess.ended_at or sess.last_seen or sess.created_at
+    keep_until = ended + dt.timedelta(days=get_settings().audio_retention_days) if ended else None
+    st = sess.agent_state or {}
+    return {
+        "title": sess.interview.title, "name": sess.candidate_name, "status": sess.status, "end_reason": sess.end_reason,
+        "consent": {"at": sess.consent_at.isoformat() if sess.consent_at else None, "version": sess.consent_text_version},
+        "minutes": round((sess.elapsed_s or 0) / 60, 1), "topics_covered": len(st.get("covered", [])), "topics": len(st.get("order", [])),
+        "answers": sum(1 for t in turns if t.role == "candidate"),
+        "audio_kept": sum(1 for t in turns if t.role == "candidate" and t.audio),
+        "audio_deleted_on": keep_until.date().isoformat() if keep_until else None,
+        "review": "decided" if (ev and ev.decision) else "with the hiring team",
+        "transcript": [{"role": "you" if t.role == "candidate" else "Maya", "text": (t.spoken_text if t.interrupted else t.text) if t.role == "ai" else t.text}
+                       for t in turns if t.text],
+    }
+
+
+@app.post("/api/s/{token}/withdraw")
+async def api_withdraw(token: str):
+    """Withdrawing consent deletes the candidate's voice and words. What remains is the fact that an interview
+    happened and was withdrawn, so the hiring team is not left guessing."""
+    async with db.session() as s:
+        sess = await _candidate_session(s, token)
+        live = get_deps().live.get(token)
+        if live is not None:
+            live.withdrawn = True
+            await live.close_with("withdrawn", 1000)
+        for t in sess.turns:
+            if t.role == "candidate":
+                t.text, t.audio, t.assessment = "", None, {"withdrawn": True}
+            else:
+                t.text = t.spoken_text = ""
+        await s.execute(delete(models.Evaluation).where(models.Evaluation.session_id == sess.id))
+        sess.status, sess.end_reason = "withdrawn", "consent_withdrawn"
+        sess.agent_state = {"withdrawn_at": dt.datetime.now(dt.timezone.utc).isoformat()}
+        sess.integrity_flags = []
+        await s.commit()
     return {"ok": True}
 
 

@@ -69,6 +69,13 @@ async def sweep_once() -> dict:
             if not (await s.execute(select(models.Evaluation).where(models.Evaluation.session_id == sess.id))).scalar_one_or_none():
                 s.add(models.Evaluation(session_id=sess.id, status="pending"))
             out["abandoned"] += 1
+        # Retention: voice recordings go after the configured window; the transcript stays for the hiring record.
+        old = now - dt.timedelta(days=get_settings().audio_retention_days)
+        expired = (await s.execute(select(models.Turn).join(models.Session).where(
+            models.Turn.audio.is_not(None), models.Session.ended_at.is_not(None), models.Session.ended_at < old))).scalars().all()
+        for t in expired:
+            t.audio = None
+        out["audio_purged"] = len(expired)
         await s.commit()
         pend = (await s.execute(select(models.Evaluation.session_id, models.Evaluation.status).where(models.Evaluation.status.in_(["pending", "failed"])))).all()
     import time

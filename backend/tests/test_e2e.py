@@ -178,3 +178,25 @@ async def test_whatif_and_swap_fairness(server):
         assert set(f["variants"]) == {"register", "polish", "hesitant", "hollow"}
         assert f["variants"]["polish"]["pass"] is True and f["variants"]["hollow"]["pass"] is True
         assert res["recommendation"]                                      # the merge kept the original evaluation
+
+
+async def test_candidate_receipt_and_withdrawal(server):
+    iv, tok = await make_interview(server)
+    c0 = Cand(server, tok)
+    await c0.connect()
+    await c0.wait_ai_done(1)
+    await run_to_end(c0)
+    await c0.close()
+    async with httpx.AsyncClient(base_url=f"http://{server}") as h:
+        r = (await h.get(f"/api/s/{tok}/receipt")).json()
+        assert r["answers"] >= 1 and r["consent"]["at"] and r["audio_deleted_on"] and any(l["role"] == "you" for l in r["transcript"])
+        assert "score" not in str(r).lower()                     # the candidate never sees scores or notes
+        assert (await h.post(f"/api/s/{tok}/withdraw")).json()["ok"]
+        sid = (await h.get(f"/api/interviews/{iv['id']}")).json()["sessions"][0]["id"]
+        rev = (await h.get(f"/api/sessions/{sid}/review")).json()
+        assert all(not t["text"] for t in rev["turns"]) and not rev.get("evaluation")
+        assert (await h.get(f"/api/s/{tok}/receipt")).json()["status"] == "withdrawn"
+    c = Cand(server, tok)
+    await c.connect()
+    await c.wait(lambda: c.of("ended"), 5)
+    assert c.of("ended")[0]["reason"] == "already_complete" and not c.of("ai_start")

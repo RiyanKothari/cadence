@@ -105,3 +105,39 @@ async def test_candidate_who_pauses_mid_answer_gets_one_turn_not_two(server):
         turns = (await h.get(f"/api/sessions/{sid}/review")).json()["turns"]
     cand = [t for t in turns if t["role"] == "candidate"]
     assert len(cand) == 1 and "billing" in cand[0]["text"] and "invoices" in cand[0]["text"], [t["text"] for t in cand]
+
+
+def test_acks_never_judge():
+    from app.agent.script import neutral_ack
+    assert neutral_ack("Great answer, really impressive!") == ""
+    assert neutral_ack("बहुत अच्छा जवाब") == ""
+    assert neutral_ack("So what did you do?") == ""
+    assert neutral_ack("Streaming reconciliation, i see") == "Streaming reconciliation, I see."
+
+
+def test_audio_quality_flags_noise_clipping_and_missing_words():
+    from app.voice.runtime import LiveSession
+    ok = LiveSession.audio_quality([{"speech_ms": 6000, "snr_db": 30, "clip_pct": 0}], "I built the matcher and it cut errors by half " * 2, 6000)
+    assert not ok["poor"]
+    noisy = LiveSession.audio_quality([{"speech_ms": 6000, "snr_db": 5, "clip_pct": 0}], "I built the matcher and it cut errors", 6000)
+    assert noisy["poor"] and "noise" in noisy["why"]
+    lost = LiveSession.audio_quality([{"speech_ms": 8000, "snr_db": 25, "clip_pct": 0}], "the matcher", 8000)
+    assert lost["poor"] and "2 words" in lost["why"]
+
+
+async def test_unheard_answer_is_asked_again_and_never_scored(server):
+    from app.providers.speech import FakeSTT
+    from app.providers.audio import silence
+    iv, tok = await make_interview(server)
+    c = Cand(server, tok)
+    await c.connect()
+    await c.wait_ai_done(1)
+    await c.stream(FakeSTT.pack("uh the", seconds=6.0) + silence(1.0))     # six seconds of speech, two words heard
+    await c.wait(lambda: len(c.of("ai_start")) >= 2, 15)
+    assert c.of("ai_start")[1]["act"] == "unclear"
+    await c.close()
+    async with httpx.AsyncClient(base_url=f"http://{server}") as h:
+        sid = (await h.get(f"/api/interviews/{iv['id']}")).json()["sessions"][0]["id"]
+        turns = (await h.get(f"/api/sessions/{sid}/review")).json()["turns"]
+    cand = [t for t in turns if t["role"] == "candidate"][0]
+    assert cand["unclear"] and "not scored" in cand["reason"] and cand["audio"]["poor"]

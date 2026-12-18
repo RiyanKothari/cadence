@@ -18,6 +18,8 @@ class Utterance:
     silence_ms: int               # trailing silence that was waited out: the endpointing cost, reported in metrics
     forced: bool = False
     partial: bool = False         # a pause snapshot, for speculative transcription; the turn may continue
+    snr_db: float = 0.0           # mean voiced level over the room's noise floor
+    clip_pct: float = 0.0         # share of samples at full scale: a mic gain set too high distorts words
 
 
 class Endpointer:
@@ -40,6 +42,12 @@ class Endpointer:
         self._voiced = 0
         self._silent_run = 0
         self.hold_frames = 0
+        self._voiced_db = 0.0
+        self._clipped = 0
+
+    def quality(self) -> tuple[float, float]:
+        n = max(self._voiced, 1)
+        return round(self._voiced_db / n - self.noise_db, 1), round(100.0 * self._clipped / (n * FRAME), 2)
 
     def hold(self, ms: int) -> None:
         """Semantic endpointing: the transcript so far ends mid-thought ('and', 'because', 'um'), so wait longer."""
@@ -82,6 +90,7 @@ class Endpointer:
                 self.speaking = True
                 self._frames = list(self.preroll)
                 self._voiced = self._voiced_run
+                self._voiced_db = db * self._voiced_run
                 self._silent_run = 0
             return None
         self._frames.append(frame)
@@ -89,16 +98,20 @@ class Endpointer:
             self._voiced += 1
             self._silent_run = 0
             self.hold_frames = 0
+            self._voiced_db += db
+            self._clipped += int(np.count_nonzero(np.abs(np.frombuffer(frame, dtype="<i2").astype(np.int32)) >= 32600))
         else:
             self._silent_run += 1
             if self._silent_run == self.pause_frames and self._voiced >= self.min_speech_frames:
                 frames = self._frames[: len(self._frames) - max(0, self._silent_run - 8)]
-                return Utterance(b"".join(frames), self._voiced * 20, self._silent_run * 20, partial=True)
+                return Utterance(b"".join(frames), self._voiced * 20, self._silent_run * 20, partial=True, snr_db=self.quality()[0], clip_pct=self.quality()[1])
         need = max(self.silence_frames, self.hold_frames)
         if self._silent_run >= need or len(self._frames) >= self.max_frames:
             forced = self._silent_run < need
             frames = self._frames[: len(self._frames) - max(0, self._silent_run - 8)]   # keep a short tail
-            utt = Utterance(b"".join(frames), self._voiced * 20, self._silent_run * 20, forced and len(self._frames) >= self.max_frames)
+            snr, clip = self.quality()
+            utt = Utterance(b"".join(frames), self._voiced * 20, self._silent_run * 20, forced and len(self._frames) >= self.max_frames,
+                            snr_db=snr, clip_pct=clip)
             keep = self._voiced >= self.min_speech_frames
             self.preroll.clear()
             self.reset()

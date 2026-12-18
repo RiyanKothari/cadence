@@ -11,7 +11,8 @@ export default function ClaimMap({ claims, contradictions, onPick }: { claims: a
   const keys = Array.from(new Set(claims.map((c) => c.key)));
   const seqs = Array.from(new Set(claims.map((c) => c.seq))).sort((a, b) => a - b);
   const W = 760, lane = 46, top = 22, left = 110;
-  const H = top + keys.length * lane + 10;
+  const nC = contradictions?.length || 0;
+  const H = top + keys.length * lane + 10 + nC * 22;
   const x = (seq: number) => left + ((seqs.indexOf(seq) + 0.5) / Math.max(seqs.length, 1)) * (W - left - 20);
   const y = (k: string) => top + keys.indexOf(k) * lane + lane / 2;
   const pos = claims.map((c, i) => {
@@ -29,11 +30,14 @@ export default function ClaimMap({ claims, contradictions, onPick }: { claims: a
       {contradictions?.map((k, i) => {
         const a = pos[k.a], b = pos[k.b];
         if (!a || !b) return null;
-        const mx = (a.cx + b.cx) / 2, my = Math.min(a.cy, b.cy) - 34;
+        // Arcs hang below the lanes, each a step lower, so labels never collide with values or each other.
+        const mx = (a.cx + b.cx) / 2, depth = Math.max(a.cy, b.cy) + 24 + i * 22;
+        const my = 2 * depth - (a.cy + b.cy) / 2;
         return (
           <g key={i}>
-            <path d={`M${a.cx},${a.cy} Q${mx},${my} ${b.cx},${b.cy}`} stroke="#ff6b6b" strokeWidth="2" fill="none" strokeDasharray={k.resolved_by ? "0" : "5 4"} />
-            <text x={mx} y={my + 10} textAnchor="middle" fontSize="11" fill="#ff9b9b">{k.resolved_by ? "conflict · asked & answered" : "conflict"}</text>
+            <path d={`M${a.cx},${a.cy + 11} Q${mx},${my} ${b.cx},${b.cy + 11}`} stroke="#ff6b6b" strokeWidth="1.6" fill="none" strokeDasharray={k.resolved_by ? "0" : "5 4"} />
+            <text x={mx} y={depth + 14} textAnchor="middle" fontSize="11" fill="#ff9b9b" style={{ paintOrder: "stroke" }} stroke="#12151d" strokeWidth="4">
+              {k.resolved_by ? `conflict ${i + 1} · asked & answered` : `conflict ${i + 1}`}</text>
           </g>
         );
       })}

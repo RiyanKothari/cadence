@@ -1,7 +1,35 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "backend", "runtimeExecutable": "backend/.venv/Scripts/python.exe", "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--app-dir", "backend", "--port", "8000"], "port": 8000 },
-    { "name": "frontend", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "frontend", "run", "dev"], "port": 3000 }
+    {
+      "name": "cadence-backend",
+      "runtimeExecutable": "C:/Users/riyan/Agnani-interviewer/backend/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-c",
+        "import os,sys; os.chdir('C:/Users/riyan/Agnani-interviewer'); sys.path.insert(0,'backend'); import uvicorn; uvicorn.run('app.main:app', port=8000)"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "cadence-backend-offline",
+      "runtimeExecutable": "C:/Users/riyan/Agnani-interviewer/backend/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-c",
+        "import os,sys; os.chdir('C:/Users/riyan/Agnani-interviewer'); sys.path.insert(0,'backend'); os.environ.update(LLM_PROVIDER='fake',STT_PROVIDER='fake',TTS_PROVIDER='fake',DATABASE_URL='sqlite+aiosqlite:///./cadence-offline.db'); import uvicorn; uvicorn.run('app.main:app', port=8000)"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "cadence-frontend",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/riyan/Agnani-interviewer/frontend/node_modules/next/dist/bin/next",
+        "dev",
+        "C:/Users/riyan/Agnani-interviewer/frontend",
+        "-p",
+        "3000"
+      ],
+      "port": 3000
+    }
   ]
 }

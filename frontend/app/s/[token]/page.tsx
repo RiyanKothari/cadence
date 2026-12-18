@@ -4,6 +4,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { api, fmtTime } from "@/lib/api";
 import { Line, Phase, VoiceClient, micCheck } from "@/lib/voice";
 import Orb from "@/components/Orb";
+import Receipt from "@/components/Receipt";
 
 type Stage = "loading" | "consent" | "check" | "live" | "done" | "error";
 
@@ -36,7 +37,7 @@ export default function Room() {
     api(`/api/s/${token}`).then((d) => {
       setS(d);
       setRemaining(d.remaining_s);
-      if (d.status === "completed" || d.status === "abandoned") setStage("done");
+      if (d.status === "completed" || d.status === "abandoned" || d.status === "withdrawn") setStage("done");
       else setStage(d.consented ? "check" : "consent");
     }).catch(() => setStage("error"));
     return () => { client.current?.stop(); stopCheck.current?.(); };
@@ -126,7 +127,8 @@ export default function Room() {
       <main className="wrap fade-in" style={{ maxWidth: 640, paddingTop: "16vh", textAlign: "center" }}>
         <div className="brand" style={{ justifyContent: "center", marginBottom: 32 }}><i />Cadence</div>
         <h1 style={{ fontSize: 44 }}>Thank you.</h1>
-        <p>Your interview is complete. A member of the hiring team will review the conversation and get back to you. You can close this window.</p>
+        <p>Your interview is complete. A member of the hiring team will review the conversation and get back to you.</p>
+        <Receipt token={token} />
       </main>
     );
 

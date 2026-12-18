@@ -8,7 +8,7 @@ import { API, adminKey, api, fmtTime } from "@/lib/api";
 
 const ACT: Record<string, string> = {
   open: "opening", next: "new topic", probe: "follow-up", clarify: "rephrased", redirect: "redirect", wrap: "close", nudge: "nudge",
-  resume: "resumed after drop", empty: "didn't catch", readback: "read-back", contradiction: "conflict check", continue: "continued after 'mm-hm'",
+  resume: "resumed after drop", empty: "didn't catch", readback: "read-back", contradiction: "conflict check", continue: "continued after 'mm-hm'", unclear: "asked to repeat (audio)",
 };
 const REC_TEXT: Record<string, string> = { advance: "Advance", review: "Needs a human look", reject: "Do not advance" };
 
@@ -89,7 +89,8 @@ export default function Review() {
             )}
           </div>
 
-          {!res && <div className="notice">{ev?.status === "failed" ? "Evaluation failed; it will be retried automatically." : "Evaluating… every score is being checked against the candidate's own words."}</div>}
+          {s.status === "withdrawn" && <div className="notice">The candidate withdrew consent. Their recording, transcript and evaluation were deleted, as the consent they gave promised.</div>}
+          {!res && s.status !== "withdrawn" && <div className="notice">{ev?.status === "failed" ? "Evaluation failed; it will be retried automatically." : "Evaluating… every score is being checked against the candidate's own words."}</div>}
 
           {res && (
             <>
@@ -196,6 +197,7 @@ export default function Review() {
                     <div style={{ marginTop: 4, fontFamily: t.role === "ai" ? "var(--serif)" : "var(--sans)", fontSize: t.role === "ai" ? 16 : 14.5, lineHeight: 1.55 }}>
                       {t.interrupted ? <>{t.spoken_text}<span className="pill bad" style={{ marginLeft: 6 }}>candidate cut in here</span><div className="dim small" style={{ textDecoration: "line-through" }}>{t.text.slice(t.spoken_text.replace(/ \.\.\.$/, "").length)}</div></> : t.text}
                     </div>
+                    {t.role === "candidate" && t.unclear && <span className="pill warn" style={{ marginTop: 6, display: "inline-block" }}>audio unclear · excluded from scoring</span>}
                     {t.role === "candidate" && t.reason && <div className="small dim" style={{ marginTop: 4 }}>→ {t.reason}</div>}
                   </div>
                 ))}

@@ -180,8 +180,8 @@ def _fake_assess(answer: str) -> dict:
     gap_probe = {"a concrete number or outcome": "What was the measurable result of that?",
                  "what they personally did versus the team": "What did you personally build there?",
                  "why they chose that approach": "Why did you pick that approach?"}
-    first_words = " ".join(words[:6]).rstrip(",.")
-    return {"ack": f"Okay, {first_words.lower()}, got it." if len(words) > 8 else "",
+    detail = next((c["value"] for c in claims if c["key"] != "team_size"), "")
+    return {"ack": f"Okay, {detail}." if detail else ("Okay, I follow." if len(words) > 8 else ""),
             "probe": gap_probe.get(gaps[0], "Could you give me a specific example?") if gaps else "What would you do differently next time?",
             "readback": f"So that was {nums.group(0)}?" if nums else "",
             "claims": claims, "quality": quality, "gaps": gaps, "claim": claim[:140], "off_topic": False, "asks_clarification": False,
