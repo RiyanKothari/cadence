@@ -12,6 +12,10 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_model: str = ""
     llm_provider: str = "auto"       # auto | openai | fake
+    # Gnani Evon through its OpenAI-compatible server; used when LLM_* are not set.
+    evon_base_url: str = ""
+    evon_api_key: str = ""
+    evon_model: str = "gnani/gnani-evon-v3.3-30B-A3B"
     stt_provider: str = "gnani"      # gnani | fake
     tts_provider: str = "gnani"      # gnani | fake
     admin_password: str = ""         # empty = recruiter side open (local dev)
@@ -20,6 +24,8 @@ class Settings(BaseSettings):
     # Interview behaviour
     endpoint_silence_ms: int = 800
     nudge_after_s: float = 14.0
+    assess_timeout_s: float = 9.0     # past this, the turn runs on the plan's own words rather than keep the candidate waiting
+    eval_samples: int = 3
     max_utterance_s: float = 50.0
 
 

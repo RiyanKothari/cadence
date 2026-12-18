@@ -102,10 +102,13 @@ class SimCandidate:
                 self.cur["first_audio"] = time.monotonic()
                 if self.p.interrupt and self.cur["act"] in ("next", "open") and self.interrupts < 2 and self.i > 0:
                     self.interrupts += 1
+                    self.barging = self.cur["utt"]
                     asyncio.create_task(self.barge())
         elif t == "ai_text" and m["utt"] == self.cur["utt"]:
             self.cur["text"].append(m["text"])
         elif t == "ai_done" and m["utt"] == self.cur["utt"]:
+            if getattr(self, "barging", None) == m["utt"]:
+                return                      # we are talking over this one; no "finished listening" from us
             if self.speaking and not self.speaking.done():
                 return
             self.speaking = asyncio.create_task(self.answer_after_listening(m["utt"], self.cur["act"], self.cur["ms"]))

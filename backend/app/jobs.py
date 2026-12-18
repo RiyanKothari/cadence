@@ -20,6 +20,8 @@ from .providers.speech import FILLERS_TEXT
 
 log = logging.getLogger("cadence.jobs")
 _inflight: set[str] = set()
+_last_try: dict[str, float] = {}
+RETRY_FAILED_AFTER_S = 300
 ABANDON_AFTER_S = 600
 
 
@@ -32,10 +34,12 @@ def kick_evaluation(sid: str) -> None:
 
 async def _run(sid: str) -> None:
     deps = get_deps()
+    import time
+    _last_try[sid] = time.monotonic()
     try:
         for attempt in range(3):
             try:
-                await evaluate_session(sid, deps.llm, k=3)
+                await evaluate_session(sid, deps.llm, k=get_settings().eval_samples)
                 deps.counters["evaluations"] += 1
                 return
             except Exception as e:  # noqa: BLE001
@@ -66,8 +70,15 @@ async def sweep_once() -> dict:
                 s.add(models.Evaluation(session_id=sess.id, status="pending"))
             out["abandoned"] += 1
         await s.commit()
-        pend = (await s.execute(select(models.Evaluation.session_id).where(models.Evaluation.status.in_(["pending", "failed"])))).scalars().all()
-    for sid in pend:
+        pend = (await s.execute(select(models.Evaluation.session_id, models.Evaluation.status).where(models.Evaluation.status.in_(["pending", "failed"])))).all()
+    import time
+    from .providers.llm import ping
+    deps.llm_ok = await ping(deps.llm)
+    for sid, status in pend:
+        if not deps.llm_ok:
+            break                       # the model is down: leave everything pending, nothing is lost
+        if status == "failed" and time.monotonic() - _last_try.get(sid, 0) < RETRY_FAILED_AFTER_S:
+            continue
         if sid not in _inflight:
             kick_evaluation(sid)
             out["evaluations_started"] += 1

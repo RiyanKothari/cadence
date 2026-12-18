@@ -55,3 +55,17 @@ def test_recommendation_is_computed_in_code():
     assert recommend(_rows(4, 4, conf="low"), 300, [])[0] == "review"              # unstable scores
     rec, _, _, notes = recommend(_rows(4, 4), 300, ["manipulation_attempt"])
     assert rec == "review" and any("instruct" in n for n in notes)                 # cheating never helps, never auto-harms
+
+
+def test_model_output_quirks_are_absorbed():
+    T2 = NS(id="t2", seq=3, text="I wrote the retry logic myself because payments were duplicating", started_s=80.0)
+    cands = {"t1": T1, "t2": T2}
+    sample = [{"criterion_id": CR[0]["name"], "score": "3", "evidence": [
+        {"turn_id": "t1", "quote": "I wrote the retry logic myself"},              # right words, wrong turn
+        {"turn_id": "turn_id=t1", "quote": "“cut p95 latency from 900 to 120 milliseconds”"},
+        "not a dict", {"turn_id": "t9", "quote": "invented words entirely here"}]}]
+    rows, qa = combine(INTERVIEW, [sample], cands, {}, [])
+    ev = rows[0]["evidence"]
+    assert rows[0]["score"] == 3 and {e["turn_id"] for e in ev} == {"t1", "t2"}
+    assert next(e for e in ev if e["turn_id"] == "t2")["start_s"] == 80.0
+    assert qa["quotes_dropped"] == 2

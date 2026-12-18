@@ -60,7 +60,7 @@ async def main(steps: list[int], seconds: float) -> None:
     srv, task, host = await start_server("fake", str(Path(tempfile.mkdtemp()) / "load.db"))
     from app.deps import get_deps
     d = get_deps()
-    d.stt.delay, d.tts.delay, d.llm.delay = 0.35, 0.3, 0.4      # roughly the measured Prisma / Timbre / LLM first-token times
+    d.stt.delay, d.tts.inner.delay, d.llm.delay = 0.35, 0.3, 0.4      # roughly the measured Prisma / Timbre / LLM first-token times
     out = []
     for n in steps:
         r = await step(host, n, seconds)

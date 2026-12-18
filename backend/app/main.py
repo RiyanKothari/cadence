@@ -266,9 +266,10 @@ async def api_ops():
             recs[k] = recs.get(k, 0) + 1
     stats = {}
     for name, p in (("stt", deps.stt), ("tts", deps.tts)):
-        stats[name] = {"provider": type(p).__name__, **getattr(p, "stats", {})}
+        inner = getattr(p, "inner", p)
+        stats[name] = {"provider": type(inner).__name__, **getattr(inner, "stats", {}), **({"cache": p.stats} if inner is not p else {})}
     series = [round(m.first_audio_ms) for m in reversed(recent[:60]) if m.first_audio_ms > 0]
-    return {"loop_lag": getattr(deps, "loop_lag", {}), "live_now": len(deps.live), "sessions": by_status, "evaluations": ev_status, "recommendations": recs, "reconnects_total": reconnects,
+    return {"loop_lag": getattr(deps, "loop_lag", {}), "llm_ok": getattr(deps, "llm_ok", None), "live_now": len(deps.live), "sessions": by_status, "evaluations": ev_status, "recommendations": recs, "reconnects_total": reconnects,
             "latency": summarize(list(recent)), "latency_series": series, "counters": dict(deps.counters), "providers": stats,
             "llm": deps.llm.name, "stage_p95_ms": {"stt": pct([m.stt_ms for m in recent if m.stt_ms], .95), "llm_first": pct([m.llm_first_ms for m in recent if m.llm_first_ms], .95),
                                                     "tts_first": pct([m.tts_first_ms for m in recent if m.tts_first_ms], .95)}}
@@ -342,4 +343,4 @@ async def ws_endpoint(ws: WebSocket, token: str):
 @app.get("/api/health")
 async def health():
     d = get_deps()
-    return {"ok": True, "loop_lag": getattr(d, "loop_lag", {}), "live": len(d.live), "llm": d.llm.name, "stt": type(d.stt).__name__, "tts": type(d.tts).__name__}
+    return {"ok": True, "llm_ok": getattr(d, "llm_ok", None), "loop_lag": getattr(d, "loop_lag", {}), "live": len(d.live), "llm": d.llm.name, "stt": type(d.stt).__name__, "tts": type(getattr(d.tts, "inner", d.tts)).__name__}

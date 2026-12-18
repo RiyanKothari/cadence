@@ -25,6 +25,8 @@ export class VoiceClient {
   private analyser: AnalyserNode | null = null;
   private out: GainNode | null = null;
   private sources: AudioBufferSourceNode[] = [];
+  private fillerSources = new Set<AudioBufferSourceNode>();
+  private aiRms = 0;
   private nextAt = 0;
   private utt = "";                 // the interviewer utterance currently playing
   private uttStart = 0;             // AudioContext time its first chunk started
@@ -44,6 +46,7 @@ export class VoiceClient {
 
   async start(): Promise<void> {
     this.ctx = new AudioContext();
+    await this.ctx.resume();                 // autoplay policies: we are inside the click that started the interview
     await this.ctx.audioWorklet.addModule("/mic-worklet.js");
     this.mic = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
@@ -96,6 +99,8 @@ export class VoiceClient {
         this.lines = (m.history || []).map((h: any) => ({ role: h.role, text: h.text, interrupted: h.interrupted }));
         this.ev.lines([...this.lines]);
         this.setPhase("thinking");
+        if (m.topics) this.ev.progress(m.topic || 0, m.topics);
+        if (m.remaining_s != null) this.ev.clock(m.elapsed_s, m.remaining_s);
         if (m.resume) this.ev.notice("Reconnected. Your interview was saved, and the clock was paused while you were away.", "info");
         break;
       case "ai_start":
@@ -119,7 +124,8 @@ export class VoiceClient {
         if (!this.sources.length) this.finishedPlaying();
         break;
       case "stop_audio":
-        this.stopPlayback();
+        if (m.utt === "filler") this.stopFillers();
+        else this.stopPlayback();
         break;
       case "candidate_speaking":
         this.setPhase("listening");
@@ -176,8 +182,10 @@ export class VoiceClient {
     this.nextAt = at + ab.duration;
     if (!meta.filler && meta.utt === this.utt && !this.uttStart) this.uttStart = at;
     this.sources.push(s);
+    if (meta.filler) this.fillerSources.add(s);
     this.setPhase("speaking");
     s.onended = () => {
+      this.fillerSources.delete(s);
       this.sources = this.sources.filter((x) => x !== s);
       if (!this.sources.length && this.uttDone) this.finishedPlaying();
     };
@@ -197,9 +205,17 @@ export class VoiceClient {
     if (this.phase === "speaking") this.setPhase("listening");
   }
 
+  private stopFillers() {
+    for (const s of this.fillerSources) { try { s.onended = null; s.stop(); } catch {} }
+    this.sources = this.sources.filter((x) => !this.fillerSources.has(x));
+    this.fillerSources.clear();
+    if (!this.sources.length) this.nextAt = 0;
+  }
+
   private stopPlayback() {
     for (const s of this.sources) { try { s.onended = null; s.stop(); } catch {} }
     this.sources = [];
+    this.fillerSources.clear();
     this.nextAt = 0;
     const last = this.lines[this.lines.length - 1];
     if (last?.role === "ai" && last.live) { last.live = false; last.interrupted = true; this.ev.lines([...this.lines]); }
@@ -210,12 +226,18 @@ export class VoiceClient {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(pcm);
     // Local barge-in: the candidate talks over the interviewer. Stop playback at once, then tell the server what was heard.
     const playing = this.sources.length > 0;
+    const onlyFiller = playing && this.sources.every((x) => this.fillerSources.has(x));
     if (!playing) this.noise = 0.95 * this.noise + 0.05 * Math.min(rms, 0.05);
-    const loud = rms > Math.max(0.02, this.noise * 3.5);
-    this.loudRun = loud ? this.loudRun + 1 : 0;
+    // While Maya is audible, some of her own voice leaks back through speakers even after echo cancellation,
+    // so the bar rises with her loudness: only a voice clearly louder than her echo counts as the candidate.
+    const bar = playing ? Math.max(0.025, this.noise * 4, this.aiRms * 0.5) : Math.max(0.02, this.noise * 3.5);
+    this.loudRun = rms > bar ? this.loudRun + 1 : 0;
     if (playing && this.loudRun >= 3) {
-      this.send({ t: "barge_in", utt: this.utt, ms: this.playedMs() });
-      this.stopPlayback();
+      if (onlyFiller) this.stopFillers();
+      else {
+        this.send({ t: "barge_in", utt: this.utt, ms: this.playedMs() });
+        this.stopPlayback();
+      }
       this.setPhase("listening");
       this.loudRun = 0;
     }
@@ -231,7 +253,8 @@ export class VoiceClient {
       this.analyser.getByteTimeDomainData(d);
       let s = 0;
       for (const v of d) s += ((v - 128) / 128) ** 2;
-      ai = Math.min(1, Math.sqrt(s / d.length) * 6);
+      this.aiRms = Math.sqrt(s / d.length);
+      ai = Math.min(1, this.aiRms * 6);
     }
     this.ev.level(this.micLevel, ai);
     this.micLevel *= 0.85;

@@ -23,7 +23,8 @@ class LLMError(RuntimeError):
 class LLM(Protocol):
     name: str
 
-    async def json(self, task: str, system: str, user: str, *, temperature: float = 0.2, max_tokens: int = 1200, hint: dict | None = None) -> dict: ...
+    async def json(self, task: str, system: str, user: str, *, temperature: float = 0.2, max_tokens: int = 1200, hint: dict | None = None,
+                   timeout: float = 180, attempts: int = 3) -> dict: ...
     def stream(self, task: str, system: str, user: str, *, temperature: float = 0.6, max_tokens: int = 220, hint: dict | None = None) -> AsyncIterator[str]: ...
 
 
@@ -40,6 +41,17 @@ def parse_json(text: str) -> dict:
         return json.loads(text[a:b + 1])
     except json.JSONDecodeError as e:
         raise LLMError(f"bad JSON from model: {e}") from e
+
+
+async def ping(llm) -> bool:
+    """Is the model reachable right now? Cheap: lists models, no generation."""
+    if not isinstance(llm, OpenAICompatLLM):
+        return True
+    try:
+        r = await llm.http.get(f"{llm.base}/models", timeout=httpx.Timeout(6, connect=4))
+        return r.status_code == 200
+    except httpx.HTTPError:
+        return False
 
 
 class OpenAICompatLLM:
@@ -60,11 +72,12 @@ class OpenAICompatLLM:
             body["response_format"] = {"type": "json_object"}
         return body
 
-    async def json(self, task, system, user, *, temperature=0.2, max_tokens=1200, hint=None) -> dict:
+    async def json(self, task, system, user, *, temperature=0.2, max_tokens=1200, hint=None, timeout: float = 180, attempts: int = 3) -> dict:
         last: Exception | None = None
-        for attempt in range(3):
+        for attempt in range(attempts):
             try:
-                r = await self.http.post(f"{self.base}/chat/completions", json=self._body(system, user, temperature, max_tokens, False, True))
+                r = await self.http.post(f"{self.base}/chat/completions", json=self._body(system, user, temperature, max_tokens, False, True),
+                                         timeout=httpx.Timeout(timeout, connect=8))
                 if r.status_code in (429, 500, 502, 503, 504):
                     await asyncio.sleep(0.5 * 2**attempt)
                     continue
@@ -111,7 +124,7 @@ class FakeLLM:
     def __init__(self, delay: float = 0.05):
         self.delay = delay
 
-    async def json(self, task, system, user, *, temperature=0.2, max_tokens=1200, hint=None) -> dict:
+    async def json(self, task, system, user, *, temperature=0.2, max_tokens=1200, hint=None, timeout: float = 180, attempts: int = 3) -> dict:
         await asyncio.sleep(self.delay)
         h = hint or {}
         if task == "assess":
@@ -163,7 +176,15 @@ def _fake_assess(answer: str) -> dict:
     if m:
         q = re.search(r"[^.]*" + re.escape(m.group(0)) + r"[^.]*", answer).group(0).strip()
         claims.append({"key": "latency" if m.group(2).lower() in ("ms", "milliseconds", "seconds") else "outcome_metric", "value": m.group(0), "project": "", "quote": q})
-    return {"claims": claims, "quality": quality, "gaps": gaps, "claim": claim[:140], "off_topic": False, "asks_clarification": False,
+    nums = re.search(r"(\d+(?:\.\d+)?)\s*(ms|milliseconds|percent|%)", answer)
+    gap_probe = {"a concrete number or outcome": "What was the measurable result of that?",
+                 "what they personally did versus the team": "What did you personally build there?",
+                 "why they chose that approach": "Why did you pick that approach?"}
+    first_words = " ".join(words[:6]).rstrip(",.")
+    return {"ack": f"Okay, {first_words.lower()}, got it." if len(words) > 8 else "",
+            "probe": gap_probe.get(gaps[0], "Could you give me a specific example?") if gaps else "What would you do differently next time?",
+            "readback": f"So that was {nums.group(0)}?" if nums else "",
+            "claims": claims, "quality": quality, "gaps": gaps, "claim": claim[:140], "off_topic": False, "asks_clarification": False,
             "wants_to_stop": bool(re.search(r"\b(end the interview|i want to stop|stop the interview)\b", answer, re.I))}
 
 
@@ -185,7 +206,8 @@ def _fake_plan(title: str, criteria: list, duration_min: int) -> dict:
     items = []
     for i, c in enumerate(criteria):
         key = ["technical", "problem", "owner", "comm"][i % 4]
-        items.append({"criterion_id": c["id"], "question": qs[key].format(t=title), "probe_hints": ["specific numbers", "trade-offs considered", "own contribution"]})
+        items.append({"criterion_id": c["id"], "question": qs[key].format(t=title), "simple": "In simple words: " + qs[key].format(t=title),
+                      "probe_hints": ["specific numbers", "trade-offs considered", "own contribution"]})
     return {"questions": items}
 
 
@@ -246,6 +268,9 @@ def _fake_rewrite(style: str, text: str) -> str:
 
 def make_llm() -> LLM:
     s = get_settings()
-    if s.llm_provider == "fake" or (s.llm_provider == "auto" and not (s.llm_base_url and s.llm_model)):
+    base, key, model = s.llm_base_url, s.llm_api_key, s.llm_model
+    if not (base and model) and s.evon_base_url:
+        base, key, model = s.evon_base_url, s.evon_api_key, s.evon_model
+    if s.llm_provider == "fake" or (s.llm_provider == "auto" and not (base and model)):
         return FakeLLM()
-    return OpenAICompatLLM(s.llm_base_url, s.llm_api_key, s.llm_model)
+    return OpenAICompatLLM(base, key, model)

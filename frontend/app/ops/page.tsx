@@ -50,8 +50,8 @@ export default function Ops() {
                   <table className="small"><tbody>
                     <tr><td>Endpointing (silence waited)</td><td className="mono">{ms(d.latency.endpoint_p50_ms)} median</td></tr>
                     <tr><td>Speech-to-text (Prisma)</td><td className="mono">{ms(d.latency.stt_p50_ms)} median · {ms(d.stage_p95_ms.stt)} p95</td></tr>
-                    <tr><td>LLM to first sentence</td><td className="mono">{ms(d.latency.llm_first_p50_ms)} median · {ms(d.stage_p95_ms.llm_first)} p95</td></tr>
-                    <tr><td>Text-to-speech, first sentence (Timbre)</td><td className="mono">{ms(d.latency.tts_first_p50_ms)} median · {ms(d.stage_p95_ms.tts_first)} p95</td></tr>
+                    <tr><td>Assessment (one model call: describe, decide, write lines)</td><td className="mono">{ms(d.latency.llm_first_p50_ms)} median · {ms(d.stage_p95_ms.llm_first)} p95</td></tr>
+                    <tr><td>Text-to-speech, first sentence (Timbre, cached lines instant)</td><td className="mono">{ms(d.latency.tts_first_p50_ms)} median · {ms(d.stage_p95_ms.tts_first)} p95</td></tr>
                     <tr><td>Event-loop lag (worker saturation)</td><td className="mono">{ms(d.loop_lag?.p50_ms)} p50 · {ms(d.loop_lag?.p99_ms)} p99</td></tr>
                   </tbody></table>
                 </div>
@@ -73,7 +73,8 @@ export default function Ops() {
                     <h3>Events on this worker</h3>
                     <table className="small" style={{ marginTop: 8 }}><tbody>
                       {Object.entries(d.counters).map(([k, v]: any) => <tr key={k}><td>{k.replaceAll("_", " ")}</td><td className="mono">{v}</td></tr>)}
-                      <tr><td>LLM</td><td className="mono">{d.llm}</td></tr>
+                      <tr><td>LLM</td><td className="mono">{d.llm} {d.llm_ok === false ? <span className="pill bad">unreachable: interviews run on scripted lines; evaluations wait</span> : d.llm_ok ? <span className="pill good">reachable</span> : null}</td></tr>
+                      {d.providers.tts.cache && <tr><td>TTS cache hits / misses</td><td className="mono">{d.providers.tts.cache.hits} / {d.providers.tts.cache.misses}</td></tr>}
                       <tr><td>STT / TTS</td><td className="mono">{d.providers.stt.provider} / {d.providers.tts.provider}</td></tr>
                       {d.providers.stt.queue_wait_s != null && <tr><td>Queued behind provider key limit</td><td className="mono">{d.providers.stt.queue_wait_s.toFixed(1)} s</td></tr>}
                     </tbody></table>

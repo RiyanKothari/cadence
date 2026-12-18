@@ -6,6 +6,7 @@ from collections import Counter
 from .agent.brain import Brain
 from .providers.llm import make_llm
 from .providers.speech import make_stt, make_tts
+from .providers.ttscache import CachedTTS
 
 _d: "Deps | None" = None
 
@@ -14,7 +15,7 @@ class Deps:
     def __init__(self, llm=None, stt=None, tts=None):
         self.llm = llm or make_llm()
         self.stt = stt or make_stt()
-        self.tts = tts or make_tts()
+        self.tts = CachedTTS(tts or make_tts())
         self.brain = Brain(self.llm)
         self.live: dict[str, object] = {}          # token -> LiveSession currently attached to this worker
         self.counters: Counter = Counter()

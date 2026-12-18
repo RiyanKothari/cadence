@@ -79,9 +79,9 @@ export default function Architecture() {
           </Svg>
         </Sec>
 
-        <Sec n="2 · One reply" title="From the end of an answer to Maya's first word" lead="The answer ends when 800 ms of silence follow speech (an adaptive energy endpointer that learns the room). At the first 380 ms pause the clip is already sent to Prisma speculatively: if the candidate was done, the transcript is ready when the endpoint fires; if they carry on, it is discarded. The graph then assesses the answer; the LLM's reply streams, and the first complete sentence is sent to Timbre while the rest is still being written. If nothing is ready after 1.15 s, a pre-synthesised 'mm-hm' plays, so silence never feels dead. Each stage is timed on every reply and shown on the ops page.">
+        <Sec n="2 · One reply" title="From the end of an answer to Maya's first word" lead="The answer ends when 800 ms of silence follow speech (an adaptive energy endpointer that learns the room). At the first 380 ms pause the clip is already sent to Prisma speculatively: if the candidate was done, the transcript is ready when the endpoint fires; if they carry on, it is discarded. Then exactly one model call reads the answer and returns everything the turn needs: quality, gaps, claims, flags, and three short spoken lines (an acknowledgement, a follow-up, a read-back). The policy picks the act, and Maya's sentence is assembled from those lines plus the recruiter-approved question, which was synthesised when the interview started and comes from cache instantly. If nothing is audible a second after the candidate stopped, a pre-synthesised 'mm-hm' plays. If the model is slow (over 9 s) or down, the turn runs on the plan's own words: the interview never stalls on the LLM. Each stage is timed on every reply and shown on the ops page.">
           <Svg h={210}>
-            {[["endpoint", 0, 800, C.grey], ["Prisma STT", 800, 380, C.green], ["assess + decide", 1180, 420, C.violet], ["LLM → 1st sentence", 1600, 450, C.violet], ["Timbre 1st sentence", 2050, 420, C.green]].map(([t, a, w, c]: any) => (
+            {[["endpoint", 0, 800, C.grey], ["STT (mostly hidden)", 800, 200, C.green], ["one LLM call: assess + lines", 1000, 900, C.violet], ["Timbre ack", 1900, 400, C.green], ["question: cached", 2300, 170, C.green]].map(([t, a, w, c]: any) => (
               <g key={t}>
                 <rect x={40 + a * 0.32} y={50} width={w * 0.32 - 3} height={36} rx="6" fill={c} fillOpacity=".22" stroke={c} />
                 <text x={40 + a * 0.32 + (w * 0.32) / 2} y={73} textAnchor="middle" fontSize="11" fill="#eef0f5">{t}</text>
@@ -89,16 +89,16 @@ export default function Architecture() {
             ))}
             <rect x={40 + 2470 * 0.32} y={50} width={60} height={36} rx="6" fill={C.amber} />
             <text x={40 + 2470 * 0.32 + 30} y={73} textAnchor="middle" fontSize="11" fill="#1a0f05">speaks</text>
-            <rect x={40 + 1950 * 0.32} y={110} width={100} height={26} rx="6" fill="none" stroke={C.amber} strokeDasharray="4 3" />
-            <text x={40 + 1950 * 0.32 + 50} y={127} textAnchor="middle" fontSize="11" fill={C.amber}>filler if late</text>
+            <rect x={40 + 1800 * 0.32} y={110} width={100} height={26} rx="6" fill="none" stroke={C.amber} strokeDasharray="4 3" />
+            <text x={40 + 1800 * 0.32 + 50} y={127} textAnchor="middle" fontSize="11" fill={C.amber}>filler if late</text>
             <rect x={40 + 2470 * 0.32} y={110} width={150} height={26} rx="6" fill="none" stroke={C.green} />
-            <text x={40 + 2470 * 0.32 + 75} y={127} textAnchor="middle" fontSize="11" fill="#9aa1b2">sentences 2…n pipelined</text>
+            <text x={40 + 2470 * 0.32 + 75} y={127} textAnchor="middle" fontSize="11" fill="#9aa1b2">all sentences in parallel</text>
             {[0, 1000, 2000].map((t) => <g key={t}><line x1={40 + t * 0.32} x2={40 + t * 0.32} y1={150} y2={160} stroke="#6b7285" /><text x={40 + t * 0.32} y={176} fontSize="11" fill="#6b7285" textAnchor="middle">{t / 1000} s</text></g>)}
             <text x={40} y={30} fontSize="12" fill="#9aa1b2">candidate stops talking</text>
           </Svg>
         </Sec>
 
-        <Sec n="3 · The interviewer" title="The model describes; the policy decides" lead="Each candidate turn runs through a LangGraph state graph. Cheap checks in code go first (silence, 'can you repeat that', prompt-injection patterns), so those cost no model call and cannot be argued with. Otherwise the LLM describes the answer (quality 0–3, gaps, claims) and a deterministic, unit-tested policy chooses: probe, move on, or wrap, under the time budget. Must-have topics are asked first; a topic that no longer fits is skipped and recorded, never rushed.">
+        <Sec n="3 · The interviewer" title="The model describes; the policy decides" lead="Each candidate turn runs through a LangGraph state graph. Cheap checks in code go first (silence, 'can you repeat that', prompt-injection patterns), so those cost no model call and cannot be argued with. Otherwise one LLM call describes the answer (quality 0–3, gaps, claims, flags, plus the short lines Maya may say) and a deterministic, unit-tested policy chooses: probe, move on, or wrap, under the time budget. Must-have topics are asked first; a topic that no longer fits is skipped and recorded, never rushed.">
           <Svg h={250}>
             <Box x={20} y={95} w={130} h={56} t="candidate turn" c={C.amber} />
             <Box x={190} y={95} w={130} h={56} t="observe" s="code only" />
@@ -162,7 +162,7 @@ export default function Architecture() {
             <tr><td>Backend</td><td>FastAPI + uvicorn, one asyncio task per live interview, SQLAlchemy async (asyncpg in production, SQLite for tests).</td></tr>
             <tr><td>Agent framework</td><td>LangGraph: the interviewer is an explicit state graph, so each route is testable; the policy nodes are plain Python.</td></tr>
             <tr><td>Speech</td><td>Gnani Prisma (STT, REST per utterance after endpointing) and Timbre (TTS, per sentence). Fillers are synthesised once at start-up.</td></tr>
-            <tr><td>LLM</td><td>Any OpenAI-compatible endpoint, streamed for speech and JSON mode for assessment and evaluation. An offline fake runs every test and the load simulator with zero credits.</td></tr>
+            <tr><td>LLM</td><td>Gnani Evon through its OpenAI-compatible server (any compatible endpoint works). One JSON call per candidate turn, time-boxed; evaluation runs off the voice path. Every model output is coerced to a strict shape before the policy sees it. An offline stand-in runs the tests and the load simulator with zero credits.</td></tr>
             <tr><td>Database</td><td>PostgreSQL. The interview is an append-only list of turns plus one JSON document of interviewer memory per session.</td></tr>
           </tbody></table>
         </Sec>

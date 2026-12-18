@@ -9,15 +9,14 @@ is deterministic and unit-tested, so it is explainable and cannot be talked out 
 """
 from __future__ import annotations
 
+import asyncio
 import re
-from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from dataclasses import asdict
-
+from ..config import get_settings
 from ..providers.llm import LLM, LLMError
 from . import claims as cg
 from . import prompts
@@ -65,6 +64,8 @@ class G(TypedDict, total=False):
     kind: str                       # first | answer | silence | resume
     turn_id: str
     seq: int
+    language: str
+    asked: str
     obs: dict
     assessment: dict
     directive: Directive
@@ -114,6 +115,31 @@ def apply_directive(st: dict, d: Directive, elapsed: float, plan: list) -> None:
         st["wrapped"] = True
     if d.act in ("clarify", "redirect"):
         st["last_question"] = d.question or st.get("last_question", "")
+
+
+def coerce_assessment(a: dict) -> dict:
+    """Models return almost-right JSON. Make every field the type the policy expects, whatever came back."""
+    a = a if isinstance(a, dict) else {}
+    def b(k):
+        v = a.get(k)
+        return v if isinstance(v, bool) else str(v).lower() in ("true", "yes", "1")
+    try:
+        q = int(float(a.get("quality", 1)))
+    except (TypeError, ValueError):
+        q = 1
+    out = {"quality": max(0, min(3, q)),
+           "gaps": [str(g)[:80] for g in (a.get("gaps") or []) if isinstance(g, (str, int, float))][:2] if isinstance(a.get("gaps"), list) else [],
+           "claim": str(a.get("claim") or "")[:240], "claims": a.get("claims") if isinstance(a.get("claims"), list) else [],
+           "ack": str(a.get("ack") or "")[:160], "probe": str(a.get("probe") or "")[:260], "readback": str(a.get("readback") or "")[:220]}
+    for k in ("asks_clarification", "candidate_question", "off_topic", "manipulation", "wants_to_stop", "degraded"):
+        out[k] = b(k)
+    return out
+
+
+def _short(c: dict) -> str:
+    from .script import second_person
+    w = (c.get("quote") or c.get("value") or "").split()
+    return second_person(" ".join(w[:14]) + (" ..." if len(w) > 14 else ""))
 
 
 # --- graph nodes -------------------------------------------------------------------------------------------------
@@ -169,7 +195,7 @@ class Brain:
             d = Directive("open", first["question"], first["id"], reason="start of interview") if first else Directive("wrap", end_after=True, reason="no topic fits")
         elif kind == "silence":
             st["nudges"] = st.get("nudges", 0) + 1
-            d = Directive("nudge", q, cur["id"] if cur else "", reason="candidate silent")
+            d = Directive("nudge", q, cur["id"] if cur else "", assessment={"nudge": st.get("nudge_q", 1)}, reason="candidate silent")
         elif kind == "resume":
             d = Directive("resume", q, cur["id"] if cur else "", reason="reconnected")
         elif obs["wc"] == 0:
@@ -193,16 +219,16 @@ class Brain:
     async def _assess(self, s: G) -> dict:
         obs, st, text = s["obs"], s["st"], s["text"]
         cur = obs["cur"]
-        a: dict
+        asked = s.get("asked") or (cur["question"] if cur else st.get("last_question", ""))
         try:
-            a = await self.llm.json("assess", prompts.ASSESS_SYSTEM, prompts.assess_user(cur["question"] if cur else "", text, st["probes"]),
-                                    temperature=0.1, max_tokens=300, hint={"answer": text})
-        except LLMError:
-            # Never let a model hiccup stall the conversation: fall back to a length-based read.
-            wc = obs["wc"]
-            a = {"quality": 2 if wc >= 30 else 1, "gaps": [], "claim": "", "degraded": True}
-        a["quality"] = max(0, min(3, int(a.get("quality", 1))))
-        return {"assessment": a}
+            a = await self.llm.json("assess", prompts.assess_system(s.get("language", "en-IN")),
+                                    prompts.assess_user(asked, text, st["probes"], (cur or {}).get("probe_hints")),
+                                    temperature=0.2, max_tokens=420, hint={"answer": text},
+                                    timeout=get_settings().assess_timeout_s, attempts=1)
+        except (LLMError, asyncio.TimeoutError):
+            # Never let a model hiccup stall the conversation: fall back to a length-based read and the plan's own words.
+            a = {"quality": 2 if obs["wc"] >= 35 else 1, "gaps": [], "degraded": True}
+        return {"assessment": coerce_assessment(a)}
 
     async def _readback(self, s: G) -> dict:
         """The candidate answered our read-back. Record it on the claim, then carry on with what we had planned."""
@@ -216,7 +242,7 @@ class Brain:
             claim["correction_turn"] = s.get("turn_id", "")
         d = Directive(**rb["pending"])
         d.reason = f"read-back {verdict}; " + d.reason
-        d.assessment = {"readback": verdict}
+        d.assessment = {"probe": (d.assessment or {}).get("probe", ""), "readback": verdict}
         return {"directive": d}
 
     def _claims(self, s: G, a: dict, d: Directive) -> Directive:
@@ -243,7 +269,7 @@ class Brain:
             st["contradiction_open"] = len(st["contradictions"]) - 1
             e, n = contra["earlier"], contra["now"]
             q = cur["question"] if cur else st.get("last_question", "")
-            return Directive("contradiction", q, topic, claim=f"Earlier you said \"{e['quote'] or e['value']}\", and just now \"{n['quote'] or n['value']}\".",
+            return Directive("contradiction", q, topic, gaps=[_short(e), _short(n)], claim=f"{e.get('value')} / {n.get('value')}",
                              answer=d.answer, assessment=a, flags=d.flags, reason=f"claims conflict on {contra['key'].replace('_', ' ')}; asking once, neutrally")
         rb = cg.readback_candidate(new, st, topic)
         if rb and remaining - WRAP_S > 150:
@@ -267,7 +293,7 @@ class Brain:
         if a.get("candidate_question") and a.get("quality", 0) <= 1:
             return {"directive": Directive("redirect", q, cur["id"] if cur else "", answer=text, assessment=a, flags=flags, reason="candidate asked something outside the interview")}
         if a.get("wants_to_stop"):
-            return {"directive": Directive("wrap", assessment=a, flags=flags, reason="candidate asked to stop", end_after=True)}
+            return {"directive": Directive("wrap", assessment=a, flags=flags, reason="stop: candidate asked to stop", end_after=True)}
         d = decide_policy(st, s["plan"], s["elapsed"], s["budget"], a)
         d.answer, d.flags = text, flags
         d = self._claims(s, a, d)
@@ -278,30 +304,7 @@ class Brain:
         return {"directive": d}
 
     async def decide(self, *, text: str, st: dict, plan: list, criteria: list, elapsed: float, budget: float, title: str, kind: str = "answer",
-                     turn_id: str = "", seq: int = 0) -> Directive:
+                     turn_id: str = "", seq: int = 0, language: str = "en-IN", asked: str = "") -> Directive:
         out = await self.graph.ainvoke({"text": text, "st": st, "plan": plan, "criteria": criteria, "elapsed": elapsed, "budget": budget,
-                                        "title": title, "kind": kind, "turn_id": turn_id, "seq": seq})
+                                        "title": title, "kind": kind, "turn_id": turn_id, "seq": seq, "language": language, "asked": asked})
         return out["directive"]
-
-    def compose(self, d: Directive, *, title: str, language: str, minutes: int, interrupted_after: str = "") -> AsyncIterator[str]:
-        h = {"act": d.act, "question": d.question, "gaps": d.gaps, "claim": d.claim, "answer": d.answer,
-             "interrupted_after": interrupted_after}
-        hint = {**h, "title": title, "minutes": minutes}
-        return self.llm.stream("compose", prompts.persona(title, language, minutes), prompts.compose_user(h), temperature=0.6, max_tokens=170, hint=hint)
-
-
-SENT_END = re.compile(r"(?<=[.!?।])\s+")
-
-
-async def sentences(deltas: AsyncIterator[str]) -> AsyncIterator[str]:
-    """Group streamed tokens into speakable sentences as soon as each one is complete."""
-    buf = ""
-    async for d in deltas:
-        buf += d
-        parts = SENT_END.split(buf)
-        for s in parts[:-1]:
-            if s.strip():
-                yield s.strip()
-        buf = parts[-1]
-    if buf.strip():
-        yield buf.strip()

@@ -66,18 +66,46 @@ async def _one_sample(llm: LLM, interview: models.Interview, transcript: str, ca
 
 
 def _verify(item: dict, cand_by_id: dict) -> tuple[list[dict], int]:
+    """Keep only quotes found in what the candidate said. A quote cited against the wrong turn is re-homed to the
+    turn it actually came from; a quote found nowhere is dropped."""
     good, dropped = [], 0
     for ev in item.get("evidence") or []:
-        t = cand_by_id.get(ev.get("turn_id"))
-        quote = (ev.get("quote") or "").strip()
-        if not t or not quote:
+        if not isinstance(ev, dict):
             dropped += 1
             continue
-        if quote_support(quote, t.text) >= VERIFIED:
-            good.append({"turn_id": t.id, "seq": t.seq, "quote": quote[:300], "start_s": round(t.started_s, 1), "verified": True})
-        else:
+        quote = str(ev.get("quote") or "").strip().strip('"“”')
+        tid = str(ev.get("turn_id") or "").replace("turn_id=", "").strip()
+        t = cand_by_id.get(tid)
+        if not quote:
             dropped += 1
+            continue
+        if not t or quote_support(quote, t.text) < VERIFIED:
+            best = max(cand_by_id.values(), key=lambda x: quote_support(quote, x.text), default=None)
+            t = best if best is not None and quote_support(quote, best.text) >= VERIFIED else None
+        if t is None:
+            dropped += 1
+            continue
+        if not any(g["turn_id"] == t.id and g["quote"] == quote[:300] for g in good):
+            good.append({"turn_id": t.id, "seq": t.seq, "quote": quote[:300], "start_s": round(t.started_s, 1), "verified": True})
     return good, dropped
+
+
+def _score(v) -> int | None:
+    try:
+        x = int(round(float(v)))
+    except (TypeError, ValueError):
+        return None
+    return x if 1 <= x <= 4 else None
+
+
+def _find(sample: list, c: dict) -> dict | None:
+    for x in sample:
+        if isinstance(x, dict) and x.get("criterion_id") == c["id"]:
+            return x
+    for x in sample:                     # models sometimes key by name instead of id
+        if isinstance(x, dict) and str(x.get("criterion_id") or x.get("name") or "").strip().lower() == c["name"].lower():
+            return x
+    return None
 
 
 def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: dict, state: dict, plan: list) -> tuple[list[dict], dict]:
@@ -86,14 +114,13 @@ def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: 
     for c in interview.criteria:
         per_sample = []
         for s in samples:
-            item = next((x for x in s if x.get("criterion_id") == c["id"]), None)
+            item = _find(s if isinstance(s, list) else [], c)
             if not item:
                 per_sample.append((None, [], ""))
                 continue
             ev, dropped = _verify(item, cand_by_id)
             dropped_total += dropped
-            sc = item.get("score")
-            sc = int(sc) if isinstance(sc, (int, float)) and 1 <= sc <= 4 else None
+            sc = _score(item.get("score"))
             if sc is not None and sc >= 2 and not ev:
                 sc, unsupported = None, unsupported + 1
             per_sample.append((sc, ev, (item.get("rationale") or "")[:400]))
@@ -183,7 +210,7 @@ async def score(llm: LLM, interview, turns: list, state: dict, flags: list, k: i
     samples: list[list[dict]] = []
     summary, model_concerns = "", []
     if cands:
-        temps = [0.1, 0.4, 0.4][:k] if k > 1 else [0.1]
+        temps = [0.1, 0.4, 0.4, 0.4, 0.4][:k] if k > 1 else [0.1]
         notes = claim_notes(state)
         res = await asyncio.gather(*[_one_sample(llm, interview, transcript, cands, t, notes) for t in temps], return_exceptions=True)
         ok = [r for r in res if isinstance(r, dict)]

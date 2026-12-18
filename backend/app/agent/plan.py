@@ -53,9 +53,11 @@ async def build_plan(llm: LLM, title: str, jd: str, language: str, duration_min:
     total = duration_min * 60 - OPEN_S - WRAP_S
     wsum = sum(c["weight"] for c in criteria) or 1
     system = ("You write first-round voice-interview questions. Return JSON "
-              '{"questions":[{"criterion_id","question","probe_hints":[...]}]} with exactly one question per criterion, in order. '
+              '{"questions":[{"criterion_id","question","simple","probe_hints":[...]}]} with exactly one question per criterion, in order. '
               "Each question must be answerable aloud in about a minute, ask for a specific past example (not a definition), "
-              "contain one idea only, and be natural when spoken. probe_hints are 2-3 things a strong answer would contain.")
+              "contain one idea only, and be natural when spoken (no lists, no parentheses, under 30 words). "
+              "simple is the same question in plainer, shorter words, for a candidate who did not understand it. "
+              "probe_hints are 2-3 things a strong answer would contain. Write question and simple in the interview language.")
     user = (f"Role: {title}\nLanguage: {language}\nJob description:\n{jd[:2000] or '(none)'}\n"
             "Criteria:\n" + "\n".join(f"- id={c['id']} | {c['name']}: {c['description']}" for c in criteria))
     qs: list[dict] = []
@@ -72,6 +74,7 @@ async def build_plan(llm: LLM, title: str, jd: str, language: str, duration_min:
         budget = max(75.0, total * c["weight"] / wsum)
         plan.append({
             "id": "t" + uuid.uuid4().hex[:6], "criterion_id": c["id"], "question": question,
+            "simple": str(q.get("simple") or "").strip()[:300] or question,
             "probe_hints": [h for h in (q.get("probe_hints") or []) if isinstance(h, str)][:3],
             "budget_s": round(budget), "min_s": round(budget * 0.45), "max_probes": 2 if c["must_have"] else 1,
         })
