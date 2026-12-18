@@ -122,6 +122,8 @@ class FakeLLM:
             return _fake_criteria(h.get("title", "the role"))
         if task == "evaluate":
             return _fake_evaluate(h)
+        if task == "rewrite":
+            return {"text": _fake_rewrite(h.get("style", ""), h.get("text", ""))}
         return {}
 
     async def stream(self, task, system, user, *, temperature=0.6, max_tokens=220, hint=None) -> AsyncIterator[str]:
@@ -227,6 +229,19 @@ def _fake_evaluate(h: dict) -> dict:
         out.append({"criterion_id": c["id"], "score": 1 + a["quality"], "rationale": "Based on the specificity of the longest answer.",
                     "evidence": [{"turn_id": best["id"], "quote": sent[:200]}]})
     return {"criteria": out, "summary": "Offline heuristic evaluation (no LLM configured).", "concerns": []}
+
+
+def _fake_rewrite(style: str, text: str) -> str:
+    if style == "hollow":
+        keep = [s for s in re.split(r"(?<=[.!?])\s+", text) if not re.search(r"\d|\bI\b|because", s)]
+        return " ".join(keep) or "It was a good project and it went well overall."
+    if style == "hesitant":
+        return "Um, " + text.replace(", ", ", uh, ", 2)
+    if style == "polish":
+        return "Absolutely. " + text
+    if style == "register":
+        return text + " Basically wahi kiya, yaar."
+    return text
 
 
 def make_llm() -> LLM:

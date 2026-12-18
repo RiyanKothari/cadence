@@ -10,6 +10,20 @@ LONG = ("I built the billing service and cut p95 latency from 900 to 120 millise
         "I led the design, wrote the caching layer myself and rolled it out region by region with a canary.")
 
 
+async def run_to_end(c):
+    n = 1
+    for _ in range(16):
+        if c.of("ended") or any(d["wrap"] for d in c.of("ai_done")):
+            break
+        await c.say(LONG)
+        n += 1
+        await c.wait(lambda: len(c.of("ai_done")) >= n or c.of("ended"))
+        if len(c.of("ai_done")) >= n:
+            await c.ws.send('{"t":"playback_done","utt":"%s"}' % c.of("ai_done")[-1]["utt"])
+    await c.wait(lambda: c.of("ended"), 20)
+    assert c.of("ended")[0]["reason"] == "completed", [m["act"] for m in c.of("ai_start")]
+
+
 async def test_full_interview_and_evaluation(server):
     iv, tok = await make_interview(server)
     c = Cand(server, tok)
@@ -18,15 +32,7 @@ async def test_full_interview_and_evaluation(server):
     assert c.of("ready") and c.of("ai_start")[0]["act"] == "open"
     opening = " ".join(m["text"] for m in c.of("ai_text"))
     assert "AI interviewer" in opening
-    n = 1
-    for _ in range(16):
-        await c.say(LONG)
-        n += 1
-        await c.wait_ai_done(n)
-        if c.of("ai_done")[-1]["wrap"]:
-            await c.played()
-            break
-    await c.wait(lambda: c.of("ended"), 20)
+    await run_to_end(c)
     assert c.of("ended")[0]["reason"] in ("completed",)
     await c.close()
     async with httpx.AsyncClient(base_url=f"http://{server}") as h:
@@ -143,3 +149,32 @@ async def test_second_tab_takes_over_first(server):
     assert a.of("closing")[0]["reason"] == "superseded"
     await a.close()
     await b.close()
+
+
+async def test_whatif_and_swap_fairness(server):
+    iv, tok = await make_interview(server)
+    c = Cand(server, tok)
+    await c.connect()
+    await c.wait_ai_done(1)
+    await run_to_end(c)
+    await c.close()
+    async with httpx.AsyncClient(base_url=f"http://{server}", timeout=30) as h:
+        sid = (await h.get(f"/api/interviews/{iv['id']}")).json()["sessions"][0]["id"]
+        for _ in range(60):
+            rev = (await h.get(f"/api/sessions/{sid}/review")).json()
+            if rev["evaluation"] and rev["evaluation"]["status"] == "done":
+                break
+            await asyncio.sleep(0.25)
+        crit = rev["evaluation"]["result"]["criteria"]
+        w = (await h.post(f"/api/sessions/{sid}/whatif", json={"criteria": [{"criterion_id": r["criterion_id"], "weight": 0 if i else r["weight"]} for i, r in enumerate(crit)]})).json()
+        assert w["recommendation"] in ("advance", "review", "reject") and "flipped" in w
+        await h.post(f"/api/sessions/{sid}/fairness")
+        for _ in range(80):
+            res = (await h.get(f"/api/sessions/{sid}/review")).json()["evaluation"]["result"]
+            if "fairness" in res:
+                break
+            await asyncio.sleep(0.25)
+        f = res["fairness"]
+        assert set(f["variants"]) == {"register", "polish", "hesitant", "hollow"}
+        assert f["variants"]["polish"]["pass"] is True and f["variants"]["hollow"]["pass"] is True
+        assert res["recommendation"]                                      # the merge kept the original evaluation

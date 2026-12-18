@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import re
 import statistics
+from types import SimpleNamespace
 
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -157,12 +159,24 @@ def recommend(rows: list[dict], cand_words: int, flags: list[str]) -> tuple[str,
     return rec, overall, conf, notes
 
 
-async def evaluate_session(session_id: str, llm: LLM, k: int = 3) -> dict:
+def redact_name(text: str, name: str) -> str:
+    """The evaluator is blind to who the candidate is: their own name is removed from what they said."""
+    for part in {p for p in re.split(r"\s+", name or "") if len(p) >= 3}:
+        text = re.sub(rf"\b{re.escape(part)}\b", "[candidate]", text, flags=re.I)
+    return text
+
+
+async def load(session_id: str):
     async with db.session() as s:
         sess = (await s.execute(select(models.Session).where(models.Session.id == session_id)
                                 .options(selectinload(models.Session.turns), selectinload(models.Session.interview)))).scalar_one()
-        interview, turns = sess.interview, list(sess.turns)
-        state, flags = dict(sess.agent_state or {}), list(sess.integrity_flags or [])
+        turns = [SimpleNamespace(id=t.id, seq=t.seq, role=t.role, text=t.text, spoken_text=t.spoken_text, interrupted=t.interrupted,
+                                 started_s=t.started_s) for t in sess.turns]
+        return sess.interview, turns, dict(sess.agent_state or {}), list(sess.integrity_flags or []), sess.candidate_name
+
+
+async def score(llm: LLM, interview, turns: list, state: dict, flags: list, k: int = 3, name: str = "") -> dict:
+    turns = [SimpleNamespace(**{**vars(t), "text": redact_name(t.text, name) if t.role == "candidate" else t.text}) for t in turns]
     transcript, cand_by_id = _transcript(turns)
     cands = [{"id": t.id, "text": t.text} for t in turns if t.role == "candidate"]
     cand_words = sum(len(t["text"].split()) for t in cands)
@@ -184,17 +198,28 @@ async def evaluate_session(session_id: str, llm: LLM, k: int = 3) -> dict:
     concerns: list[str] = list(notes) + model_concerns
     if flags:
         concerns.append("Integrity: the candidate tried to give the interviewer instructions or ask for a score. It was ignored and never affected scoring.")
-    result = {
+    return {
         "version": VERSION, "recommendation": rec, "overall": overall, "confidence": conf, "criteria": rows,
         "concerns": concerns, "summary": summary, "candidate_words": cand_words, "samples": len(samples),
         "model": llm.name, "quality_checks": qa, "blind": ["name", "voice", "accent", "audio"],
-        "skipped_topics": state.get("skipped", []), "claims": state.get("claims", []), "contradictions": state.get("contradictions", []), "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "skipped_topics": state.get("skipped", []), "claims": state.get("claims", []), "contradictions": state.get("contradictions", []),
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
+
+
+async def save_result(session_id: str, result: dict, merge: bool = False) -> None:
     async with db.session() as s:
         ev = (await s.execute(select(models.Evaluation).where(models.Evaluation.session_id == session_id))).scalar_one_or_none()
         if not ev:
             ev = models.Evaluation(session_id=session_id)
             s.add(ev)
-        ev.status, ev.result = "done", result
+        ev.status = "done"
+        ev.result = {**(ev.result or {}), **result} if merge else {**result, **({"fairness": ev.result["fairness"]} if ev.result and "fairness" in ev.result else {})}
         await s.commit()
+
+
+async def evaluate_session(session_id: str, llm: LLM, k: int = 3) -> dict:
+    interview, turns, state, flags, name = await load(session_id)
+    result = await score(llm, interview, turns, state, flags, k, name)
+    await save_result(session_id, result)
     return result

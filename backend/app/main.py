@@ -17,6 +17,8 @@ from . import db, models
 from .agent.plan import build_plan, normalize_criteria, suggest_criteria
 from .config import get_settings
 from .deps import get_deps
+from .evaluation.evaluator import recommend
+from .evaluation.fairness import swap_test
 from .jobs import kick_evaluation, sweeper, warm_fillers
 from .providers.audio import pcm_to_wav
 from .quality import pct, session_quality, summarize
@@ -31,11 +33,22 @@ CONSENT_TEXT = [
 ]
 
 
+async def loop_lag(deps) -> None:
+    """Event-loop lag is the honest saturation signal for an async voice worker: if it grows, audio is late."""
+    import time
+    samples: list[float] = []
+    while True:
+        t = time.perf_counter()
+        await asyncio.sleep(0.25)
+        samples = (samples + [(time.perf_counter() - t - 0.25) * 1000])[-240:]
+        deps.loop_lag = {"p50_ms": pct(samples, .5), "p99_ms": pct(samples, .99), "max_ms": round(max(samples), 1)}
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.init_db()
     deps = get_deps()
-    bg = [asyncio.create_task(sweeper()), asyncio.create_task(warm_fillers(deps))]
+    bg = [asyncio.create_task(sweeper()), asyncio.create_task(warm_fillers(deps)), asyncio.create_task(loop_lag(deps))]
     yield
     # Redeploy: tell every attached candidate to reconnect, and persist their clocks first. The next worker resumes them.
     for ls in list(deps.live.values()):
@@ -197,6 +210,39 @@ async def api_reevaluate(sid: str):
     return {"ok": True}
 
 
+class WhatIfIn(BaseModel):
+    criteria: list[dict]          # [{criterion_id, weight, must_have}]
+
+
+@app.post("/api/sessions/{sid}/whatif", dependencies=[Depends(admin)])
+async def api_whatif(sid: str, body: WhatIfIn):
+    """Re-decide from the stored, evidence-checked scores with different weights or must-haves. No model call:
+    a recruiter sees exactly how sensitive the recommendation is to their own priorities."""
+    async with db.session() as s:
+        ev = (await s.execute(select(models.Evaluation).where(models.Evaluation.session_id == sid))).scalar_one_or_none()
+        sess = await s.get(models.Session, sid)
+    if not ev or ev.status != "done":
+        raise HTTPException(409, "evaluation not ready")
+    over = {c["criterion_id"]: c for c in body.criteria}
+    rows = [{**r, "weight": int(over.get(r["criterion_id"], {}).get("weight", r["weight"])),
+             "must_have": bool(over.get(r["criterion_id"], {}).get("must_have", r["must_have"]))} for r in ev.result["criteria"]]
+    rows = [r for r in rows if r["weight"] > 0]
+    rec, overall, conf, notes = recommend(rows, ev.result.get("candidate_words", 0), list(sess.integrity_flags or []))
+    return {"recommendation": rec, "overall": overall, "confidence": conf, "notes": notes, "flipped": rec != ev.result["recommendation"],
+            "was": ev.result["recommendation"]}
+
+
+@app.post("/api/sessions/{sid}/fairness", dependencies=[Depends(admin)])
+async def api_fairness(sid: str):
+    async def run():
+        try:
+            await swap_test(sid, get_deps().llm)
+        except Exception:  # noqa: BLE001
+            get_deps().counters["fairness_failures"] += 1
+    asyncio.create_task(run())
+    return {"started": True}
+
+
 @app.get("/api/turns/{tid}/audio.wav", dependencies=[Depends(admin)])
 async def api_turn_audio(tid: str):
     async with db.session() as s:
@@ -222,7 +268,7 @@ async def api_ops():
     for name, p in (("stt", deps.stt), ("tts", deps.tts)):
         stats[name] = {"provider": type(p).__name__, **getattr(p, "stats", {})}
     series = [round(m.first_audio_ms) for m in reversed(recent[:60]) if m.first_audio_ms > 0]
-    return {"live_now": len(deps.live), "sessions": by_status, "evaluations": ev_status, "recommendations": recs, "reconnects_total": reconnects,
+    return {"loop_lag": getattr(deps, "loop_lag", {}), "live_now": len(deps.live), "sessions": by_status, "evaluations": ev_status, "recommendations": recs, "reconnects_total": reconnects,
             "latency": summarize(list(recent)), "latency_series": series, "counters": dict(deps.counters), "providers": stats,
             "llm": deps.llm.name, "stage_p95_ms": {"stt": pct([m.stt_ms for m in recent if m.stt_ms], .95), "llm_first": pct([m.llm_first_ms for m in recent if m.llm_first_ms], .95),
                                                     "tts_first": pct([m.tts_first_ms for m in recent if m.tts_first_ms], .95)}}
@@ -296,4 +342,4 @@ async def ws_endpoint(ws: WebSocket, token: str):
 @app.get("/api/health")
 async def health():
     d = get_deps()
-    return {"ok": True, "live": len(d.live), "llm": d.llm.name, "stt": type(d.stt).__name__, "tts": type(d.tts).__name__}
+    return {"ok": True, "loop_lag": getattr(d, "loop_lag", {}), "live": len(d.live), "llm": d.llm.name, "stt": type(d.stt).__name__, "tts": type(d.tts).__name__}
