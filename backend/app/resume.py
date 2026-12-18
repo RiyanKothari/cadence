@@ -128,7 +128,14 @@ def verify_profile(p: dict, text: str) -> dict:
     def ok(q: str) -> bool:
         return bool(q) and quote_support(q, text) >= 0.85
     p = p if isinstance(p, dict) else {}
-    projects = [x for x in (p.get("projects") or []) if isinstance(x, dict) and ok(str(x.get("quote") or ""))][:6]
+    lines = _lines(text) or [text]
+
+    def full_line(q: str) -> str:
+        """The resume's own complete line for a quote. A model's quote can be cut short ('React and Fast' for
+        'React and FastAPI'), and Maya reads this line aloud, so she must read what the candidate wrote."""
+        return max(lines, key=lambda ln: quote_support(q, ln))[:240]
+    projects = [{**x, "quote": full_line(str(x["quote"]))} for x in (p.get("projects") or [])
+                if isinstance(x, dict) and ok(str(x.get("quote") or ""))][:6]
     claims = [x for x in (p.get("claims") or []) if isinstance(x, dict) and ok(str(x.get("quote") or ""))][:8]
     skills = [s for s in (p.get("skills") or []) if isinstance(s, str) and len(s.strip()) >= 2
               and re.search(rf"(?<![\w]){re.escape(s.strip())}(?![\w])", text, re.I)][:12]
@@ -157,7 +164,9 @@ async def build_profile(llm: LLM, text: str) -> dict:
 
 
 def _words(s: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9+#.]{3,}", s.lower()) if w not in {"the", "and", "for", "with", "that", "this", "you", "your", "what", "how", "did", "from"}}
+    # Dots stay inside a word ("next.js") but not at its end: "designed." must match "designed".
+    toks = (w.strip(".") for w in re.findall(r"[a-z0-9+#.]+", s.lower()))
+    return {w for w in toks if len(w) >= 3 and w not in {"the", "and", "for", "with", "that", "this", "you", "your", "what", "how", "did", "from"}}
 
 
 def choose_anchors(plan: list[dict], criteria: list[dict], projects: list[dict]) -> dict[str, dict]:
@@ -175,6 +184,8 @@ def choose_anchors(plan: list[dict], criteria: list[dict], projects: list[dict])
             have = _words(" ".join([p.get("summary", ""), p.get("role", ""), " ".join(p.get("tech") or []), " ".join(p.get("metrics") or [])]))
             return len(want & have) + (0.5 if p.get("metrics") else 0) - 2 * used.get(i, 0)
         best = max(range(len(projects)), key=score)
+        if score(best) + 2 * used.get(best, 0) - (0.5 if projects[best].get("metrics") else 0) < 1:
+            continue                       # no project fits this competency: ask the standard question rather than force a link
         used[best] = used.get(best, 0) + 1
         out[item["id"]] = projects[best]
     return out

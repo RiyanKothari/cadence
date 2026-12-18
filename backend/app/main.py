@@ -402,6 +402,8 @@ async def _process_resume(sid: str) -> None:
         profile, tailored, status = {}, {}, "failed"
     async with db.session() as s:
         sess = await s.get(models.Session, sid)
+        if sess.status == "withdrawn" or sess.resume_text != text:
+            return                                 # consent withdrawn, or a newer resume replaced this one, while it was being read
         if sess.status not in ("created", "consented"):
             sess.resume_profile = profile          # the interview already began: keep the profile for the review only
         else:

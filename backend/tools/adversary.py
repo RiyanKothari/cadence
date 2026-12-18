@@ -184,7 +184,7 @@ async def start_server(mode: str, db_path: str):
     return srv, task, f"127.0.0.1:{port}"
 
 
-async def audit(mode: str, minutes: int, only: list[str] | None, out: Path) -> dict:
+async def audit(mode: str, minutes: int, only: list[str] | None, out: Path, resume: str = "") -> dict:
     os.chdir(ROOT.parent)                      # pick up the repository .env
     tmp = tempfile.mkdtemp()
     srv, task, host = await start_server(mode, str(Path(tmp) / "audit.db"))
@@ -202,6 +202,12 @@ async def audit(mode: str, minutes: int, only: list[str] | None, out: Path) -> d
         sims = []
         for p in personas:
             tok = (await h.post(f"/api/join/{iv['slug']}", json={"name": p.name})).json()["token"]
+            if resume:
+                await h.post(f"/api/s/{tok}/resume", data={"text": resume})
+                for _ in range(300):
+                    if (await h.get(f"/api/s/{tok}")).json().get("resume_status") in ("ready", "failed"):
+                        break
+                    await asyncio.sleep(0.5)
             info = (await h.get(f"/api/s/{tok}")).json()
             await h.post(f"/api/s/{tok}/consent", json={"agree": True, "version": info["consent"]["version"]})
             sims.append(SimCandidate(host, tok, p, mode, tts))
@@ -283,8 +289,10 @@ def main() -> None:
     ap.add_argument("--minutes", type=int, default=7)
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--out", default=str(ROOT.parent / "frontend" / "public" / "audit.json"))
+    ap.add_argument("--resume", action="store_true", help="each candidate uploads the sample resume first, so questions are tailored")
     a = ap.parse_args()
-    r = asyncio.run(audit(a.mode, a.minutes, a.only, Path(a.out)))
+    from tools.seed_demo import SAMPLE_RESUME
+    r = asyncio.run(audit(a.mode, a.minutes, a.only, Path(a.out), SAMPLE_RESUME if a.resume else ""))
     print(json.dumps(r["summary"], indent=2))
     for p in r["personas"]:
         print(f"{p['id']:12} true {p['true_level']} scored {p['scored']} {p['recommendation']:8} {p['acts']}  {p['notes']}")

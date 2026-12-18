@@ -90,7 +90,7 @@ def second_person(text: str) -> str:
     out = text.strip().rstrip(".!?")
     for a, b in _SWAP:
         out = re.sub(a, b, out, flags=re.I)
-    return out
+    return re.sub(r"\byou was\b", "you were", out, flags=re.I)
 
 
 def generic_probe(gaps: list[str], lang: str) -> str:

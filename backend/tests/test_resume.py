@@ -143,3 +143,46 @@ def test_hindi_tailored_questions_ask_one_thing_in_hindi():
 def test_hindi_double_ask_with_words_between_is_refused():
     proj = {"name": "invoice API p95 latency", "tech": ["redis"]}
     assert not rz.valid_tailored("invoice API की latency कम करने में आपने कौन सी समस्या सुलझाई थी और उसका कारण कैसे ढूंढा?", proj)
+
+
+async def test_a_resume_read_that_finishes_after_withdrawal_is_discarded(server):
+    from app import main as m
+    iv, tok = await make_interview(server, duration_min=10)
+    async with httpx.AsyncClient(base_url=f"http://{server}") as h:
+        gate = asyncio.Event()
+        real = m.rz.build_profile
+
+        async def slow(llm, text):
+            await gate.wait()
+            return await real(llm, text)
+        m.rz.build_profile = slow
+        try:
+            await h.post(f"/api/s/{tok}/resume", data={"text": RESUME})
+            assert (await h.post(f"/api/s/{tok}/withdraw")).json()["ok"]
+            gate.set()
+            await asyncio.sleep(0.5)
+        finally:
+            m.rz.build_profile = real
+        sid = (await h.get(f"/api/interviews/{iv['id']}")).json()["sessions"][0]["id"]
+        rev = (await h.get(f"/api/sessions/{sid}/review")).json()
+    assert rev["session"]["resume_profile"] is None and not rev["session"]["tailored"]
+
+
+def test_a_cut_short_quote_is_replaced_by_the_full_resume_line():
+    prof = rz.verify_profile({"projects": [{"name": "CampusRide", "quote": "Designed CampusRide, a carpooling app in React and Fast"}]}, RESUME)
+    assert prof["projects"][0]["quote"].endswith("used by 1200 students")
+
+
+def test_a_question_no_project_fits_is_left_standard():
+    projects = [{"name": "CampusRide", "summary": "carpooling app", "tech": ["react"], "metrics": []}]
+    plan = [{"id": "t1", "criterion_id": "c1", "question": "Tell me about a disagreement with your manager.", "probe_hints": []}]
+    assert rz.choose_anchors(plan, [{"id": "c1", "name": "Conflict", "description": "handling disagreement"}], projects) == {}
+
+
+def test_second_person_grammar():
+    from app.agent.script import second_person
+    assert second_person("i was managing a team of eight engineers") == "you were managing a team of eight engineers"
+
+
+def test_words_ignore_trailing_full_stops():
+    assert rz._words("a system you designed. Built with next.js.") >= {"designed", "next.js", "system"}
