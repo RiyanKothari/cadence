@@ -112,3 +112,12 @@ async def test_candidate_hears_the_outcome_and_sees_their_evidence(server):
         r = (await h.get(f"/api/s/{tok}/receipt")).json()
     assert r["outcome"] == "moving forward" and "live round" in r["message"]
     assert r["feedback"] and all("score" not in x for x in r["feedback"]) and any(x["your_words"] for x in r["feedback"])
+
+
+async def test_a_statement_at_question_time_is_not_logged_as_a_question():
+    from app.agent.brain import Brain
+    st = {"qa": True, "qa_n": 0, "order": [], "probes": 0}
+    d = Brain._qa(st, "Adding the index took p95 from 800 milliseconds to 90, so we never needed the rewrite.", "")
+    assert d.assessment.get("statement") and not st.get("candidate_questions")
+    d = Brain._qa(st, "Is the role hybrid or remote?", "The role is hybrid.")
+    assert not d.assessment.get("statement") and st["candidate_questions"][0]["answered"]

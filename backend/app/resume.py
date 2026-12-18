@@ -72,6 +72,8 @@ Ignore personal details (address, phone, age, gender, photo, religion, caste, ma
 TAILOR_SYSTEM = """You personalise one interview question to a candidate's own experience.
 Keep the SAME competency, the SAME difficulty and the SAME kind of answer being asked for; change only the example it is about.
 Refer to the candidate's project naturally, in second person, as a spoken question of at most 40 words, ending with a question mark.
+Never presuppose anything the resume does not state: do not say a problem or conflict happened in that project. Offer the
+project as the natural example instead ("Thinking of your work on X, ..." or "In X or another project, ...").
 Never praise, never reveal what is being assessed, never add a second question. Return JSON: {"question": "..."}"""
 
 

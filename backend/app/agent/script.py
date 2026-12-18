@@ -30,6 +30,7 @@ T = {
         "qa_pass": "I don't have a confirmed answer to that, so I won't guess. I've noted your question for the hiring team, and they'll get back to you on it.",
         "qa_pay": "Pay is something the hiring team will discuss with you directly, so I've noted your question for them rather than guess.",
         "qa_more": "Anything else you'd like to ask?",
+        "qa_note": "Thank you, that's now part of your interview record.",
         "qa_wrap": "Thank you for your time. The hiring team will review our conversation and get back to you. You can close this window now.",
         "empty2": "I'm still not hearing any words, which may be your microphone. Could you check it's not muted, and try once more?",
         "empty3": "I still can't hear you, so let's not lose your time on this question. We can come back to it. Next:",
@@ -63,6 +64,7 @@ T = {
         "qa_pass": "इसका पक्का जवाब मेरे पास नहीं है, तो मैं अंदाज़ा नहीं लगाऊँगी। मैंने आपका सवाल हायरिंग टीम के लिए नोट कर लिया है, वे आपको जवाब देंगे।",
         "qa_pay": "सैलरी के बारे में हायरिंग टीम आपसे सीधे बात करेगी, इसलिए मैंने अंदाज़ा लगाने के बजाय आपका सवाल उनके लिए नोट कर लिया है।",
         "qa_more": "क्या आप कुछ और पूछना चाहेंगे?",
+        "qa_note": "धन्यवाद, यह भी आपके इंटरव्यू रिकॉर्ड में जुड़ गया है।",
         "qa_wrap": "आपके समय के लिए धन्यवाद। हायरिंग टीम बातचीत देखकर आपसे संपर्क करेगी। अब आप यह विंडो बंद कर सकते हैं।",
         "empty2": "मुझे अब भी कोई शब्द सुनाई नहीं दे रहे, शायद माइक की वजह से। क्या आप देख लेंगे कि माइक म्यूट तो नहीं है, और एक बार फिर कोशिश करेंगे?",
         "empty3": "मुझे अब भी आवाज़ नहीं आ रही, तो इस सवाल पर आपका समय नहीं गँवाते। हम बाद में इस पर लौट सकते हैं। अगला सवाल:",
@@ -165,6 +167,9 @@ def neutral_ack(s: str) -> str:
     s = _clean_line(s, 140)
     if NEGATION.search(s):
         return ""                          # "you described no work" is a judgement, however it is phrased
+    head = re.sub(r",?\s*(got it|noted|okay|ok|समझ गई|समझ गया)[.!।]?$", "", s, flags=re.I).strip(" ,.")
+    if len(head.split()) < 2:
+        return ""                          # "missing, got it." says nothing about what they said
     if not s or "?" in s or len(s.split()) > 14 or JUDGING.search(s) or META.search(s) or PROTECTED.search(s):
         return ""
     return s if s[-1] in ".!।" else s + "."
@@ -212,6 +217,8 @@ def render(d, *, lang: str, name: str = "", minutes: int = 15, seq: int = 0, sim
         return [t["human_ack"], q] if q else [t["human_ack"].rsplit(".", 1)[0] + "."]
     if d.act == "qa_invite":
         return [x for x in [ack, t["qa_invite"]] if x]
+    if d.act == "qa_answer" and a.get("statement"):
+        return [t["qa_note"], t["qa_wrap"] if a.get("last") else t["qa_more"]]
     if d.act == "qa_answer":
         fact = _clean_line(a.get("fact", ""), 400)
         line = fact if fact else (t["qa_pay"] if a.get("pay") else t["qa_pass"])

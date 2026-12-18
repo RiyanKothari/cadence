@@ -47,6 +47,9 @@ ROLE_Q = re.compile(r"\b(remote|hybrid|on-?site|in (the )?office|work from home|
 HUMAN = re.compile(
     r"\b(talk|speak|interview) (to|with) (a |an )?(human|real person|person|recruiter|someone real|actual person)|human interviewer|"
     r"\b(don'?t|do not) want (to (talk|speak) (to|with) )?(an? )?(ai|bot|machine)|insaan se baat|इंसान से बात", re.I)
+ASKING = re.compile(r"\?|^\s*(what|how|why|when|where|who|which|is|are|was|will|would|could|can|do|does|did|should|may|shall)\b|"
+                    r"\b(i (want|wanted|would like) to (know|ask)|tell me (about|more)|wondering|curious|could you tell)\b|"
+                    r"क्या|कैसे|कब|कहाँ|कौन|कितन|बताइए|पूछना|\b(kya|kaise|kab|kitna|kaun)\b", re.I)
 BACKCHANNEL = re.compile(r"^(yeah|yes|yep|okay|ok|mm+( hm+)?|uh[- ]?huh|right|sure|hmm+|i see|got it|go ahead|alright|haan|achha|theek hai)[\s.,!]*$", re.I)
 NOISE_WORDS = {"uh", "um", "hmm", "ah", "er", "mm", "hm"}
 
@@ -276,8 +279,14 @@ class Brain:
         """The candidate's turn to ask. Answers come only from the recruiter's role facts."""
         if roleqa.is_done(text) or len(words(text)) <= 2:
             return Directive("wrap", end_after=True, assessment={"qa": "none"}, reason="all topics covered; candidate had no further questions")
-        r = roleqa.answer(text, facts)
         st["qa_n"] = st.get("qa_n", 0) + 1
+        if not ASKING.search(text):
+            # Not a question: they added something to an earlier answer. It stays in the record (and is scored as part
+            # of what they said); it is not logged as a question for the hiring team.
+            last = st["qa_n"] >= 2
+            return Directive("qa_answer", end_after=last, answer=text, assessment={"statement": True, "last": last},
+                             reason="candidate added to an answer rather than asking; thanked, and invited to ask")
+        r = roleqa.answer(text, facts)
         st.setdefault("candidate_questions", []).append({"q": text[:300], "answered": r["matched"], "answer": r["answer"]})
         last = st["qa_n"] >= 2
         why = ("answered from the recruiter's role facts" if r["matched"] else

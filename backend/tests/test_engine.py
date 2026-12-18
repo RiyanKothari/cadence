@@ -244,3 +244,9 @@ def test_one_ask_leaves_a_hindi_question_that_joins_two_nouns():
     from app.agent.script import one_ask
     q = "आपने उस प्रोजेक्ट में कोड और टेस्ट कैसे लिखे?"
     assert one_ask(q) == q
+
+
+def test_a_one_word_ack_is_not_spoken():
+    from app.agent.script import neutral_ack
+    assert neutral_ack("missing, got it.") == ""
+    assert neutral_ack("Missing database index, got it.") == "Missing database index, got it."

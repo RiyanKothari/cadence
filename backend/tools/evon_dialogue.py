@@ -94,7 +94,8 @@ async def run(lang: str, minutes: int, with_resume: bool) -> None:
             said = " ".join(m["text"] for m in c.of("ai_text") if m["utt"] == start["utt"])
             print(f"\nMAYA [{start.get('act')}] {said}")
             await c.played()                     # as the browser does when the audio finishes
-            if start.get("act") == "wrap" or not answers:
+            await asyncio.sleep(0.3)
+            if start.get("act") == "wrap" or not answers or any(m["t"] in ("ended", "closing") for m in c.msgs):
                 try:
                     await c.wait(lambda: any(m["t"] == "ended" for m in c.msgs), timeout=30)
                 except AssertionError:
