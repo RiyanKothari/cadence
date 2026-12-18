@@ -47,3 +47,13 @@ def test_pause_snapshot_precedes_final_with_same_speech():
     out = feed_all(ep, silence(0.5) + tone(1.5) + silence(1.2), partials=True)
     assert [u.partial for u in out] == [True, False]
     assert out[0].speech_ms == out[1].speech_ms       # nothing new was said: the speculative transcript is reused
+
+
+def test_semantic_hold_waits_longer_then_releases():
+    ep = Endpointer(silence_ms=800, pause_ms=380)
+    out = feed_all(ep, silence(0.3) + tone(1.0) + silence(0.4), partials=True)
+    assert [u.partial for u in out] == [True]
+    ep.hold(1700)                                   # the words so far end on "and ..."
+    assert feed_all(ep, silence(0.8)) == []         # 1.2 s of silence: still waiting
+    out = feed_all(ep, silence(0.7))
+    assert len(out) == 1 and out[0].silence_ms >= 1700 and not out[0].forced

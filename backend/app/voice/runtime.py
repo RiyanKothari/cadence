@@ -14,6 +14,7 @@ import contextlib
 import copy
 import datetime as dt
 import json
+import re
 import time
 import uuid
 
@@ -30,6 +31,10 @@ from ..deps import Deps
 from .vad import SR, Endpointer
 
 FILLER_AFTER_S = 1.0
+HOLD_MS = 1700
+# Words a sentence does not end on. If the transcript at the first pause ends with one, they are mid-thought.
+UNFINISHED = re.compile(r"\b(and|but|so|because|or|like|um+|uh+|er|then|which|that|the|a|an|to|of|with|for|my|our|is|was|were|"
+                        r"if|when|where|actually|basically|और|तो|लेकिन|क्योंकि|मतलब|कि|के|की|का)[\s,.…-]*$", re.I)
 
 
 def _now() -> float:
@@ -359,7 +364,10 @@ class LiveSession:
                 # transcript is ready by the time the endpoint fires; if they carry on, it is thrown away.
                 if self.spec:
                     self.spec[1].cancel()
-                self.spec = (utt.speech_ms, asyncio.create_task(self._stt(utt.pcm)))
+                task = asyncio.create_task(self._stt(utt.pcm))
+                self.spec = (utt.speech_ms, task)
+                speech_ms = utt.speech_ms
+                task.add_done_callback(lambda t, ms=speech_ms: self._maybe_hold(t, ms))
                 continue
             await self.on_utterance(utt)
         if self.ep.speaking:
@@ -380,6 +388,14 @@ class LiveSession:
             await self.interrupt("server")
         if not was_speaking and self.ep.speaking:
             await self.send({"t": "candidate_speaking"})
+
+    def _maybe_hold(self, task: asyncio.Task, speech_ms: int) -> None:
+        if task.cancelled() or task.exception() is not None:
+            return
+        text = task.result() or ""
+        if self.ep.speaking and self.ep.speech_ms == speech_ms and UNFINISHED.search(text.strip()):
+            self.ep.hold(HOLD_MS)
+            self.d.counters["endpoint_holds"] += 1
 
     async def _stt(self, pcm: bytes) -> str:
         try:

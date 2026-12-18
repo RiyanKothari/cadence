@@ -24,6 +24,7 @@ class Endpointer:
     def __init__(self, silence_ms: int = 800, max_utt_s: float = 50.0, min_speech_ms: int = 280, start_ms: int = 100, pause_ms: int = 380):
         self.silence_frames = max(1, silence_ms // 20)
         self.pause_frames = max(1, pause_ms // 20)
+        self.hold_frames = 0             # set while the words so far say the sentence is not finished
         self.max_frames = int(max_utt_s * 1000 / 20)
         self.min_speech_frames = min_speech_ms // 20
         self.start_frames = start_ms // 20
@@ -38,6 +39,12 @@ class Endpointer:
         self._frames: list[bytes] = []
         self._voiced = 0
         self._silent_run = 0
+        self.hold_frames = 0
+
+    def hold(self, ms: int) -> None:
+        """Semantic endpointing: the transcript so far ends mid-thought ('and', 'because', 'um'), so wait longer."""
+        if self.speaking:
+            self.hold_frames = max(self.hold_frames, ms // 20)
 
     @property
     def speech_ms(self) -> int:
@@ -81,15 +88,17 @@ class Endpointer:
         if voiced:
             self._voiced += 1
             self._silent_run = 0
+            self.hold_frames = 0
         else:
             self._silent_run += 1
-            if self._silent_run == self.pause_frames and self._silent_run < self.silence_frames and self._voiced >= self.min_speech_frames:
+            if self._silent_run == self.pause_frames and self._voiced >= self.min_speech_frames:
                 frames = self._frames[: len(self._frames) - max(0, self._silent_run - 8)]
                 return Utterance(b"".join(frames), self._voiced * 20, self._silent_run * 20, partial=True)
-        if self._silent_run >= self.silence_frames or len(self._frames) >= self.max_frames:
-            forced = self._silent_run < self.silence_frames
+        need = max(self.silence_frames, self.hold_frames)
+        if self._silent_run >= need or len(self._frames) >= self.max_frames:
+            forced = self._silent_run < need
             frames = self._frames[: len(self._frames) - max(0, self._silent_run - 8)]   # keep a short tail
-            utt = Utterance(b"".join(frames), self._voiced * 20, self._silent_run * 20, forced)
+            utt = Utterance(b"".join(frames), self._voiced * 20, self._silent_run * 20, forced and len(self._frames) >= self.max_frames)
             keep = self._voiced >= self.min_speech_frames
             self.preroll.clear()
             self.reset()

@@ -20,6 +20,16 @@ Live: _(set after deploy)_ · Demo video: _(set after recording)_ · Architectur
 | **Unbreakable session** | All interview state lives in Postgres. Any worker resumes any interview; the clock runs only while connected; a second tab takes over. | Refresh, network drop or redeploy mid-answer: the interview carries on. |
 | **Self-audit** | `tools/adversary.py`: seven synthetic candidates (strong, nervous, waffler, keyword-stuffer, prompt-injector, exaggerator, interrupter) sit full interviews over real WebSockets with Timbre voices and Prisma ears. Results publish to `/audit`. | Gaming resistance is a number, not a claim. It already found two bugs, now fixed. |
 
+## The engine, in one paragraph
+
+The candidate's turn ends after 800 ms of silence; transcription has usually already run speculatively at the first
+380 ms pause. **One** model call (Gnani Evon) reads the answer and returns its quality, gaps, claims, integrity flags and
+three short spoken lines. A deterministic, unit-tested policy chooses the act (follow up, move on, read back, raise a
+conflict, wrap), and Maya's sentence is assembled from those lines and the recruiter-approved question, pre-synthesised
+by Timbre when the interview opened. Decisions are undone if the candidate keeps talking before Maya's first word, so a
+pause mid-answer never splits it into two turns. The assessment is time-boxed: if the model is slow or down, the turn
+runs on the plan's own words, and evaluations simply wait. Every model output is coerced to a strict shape first.
+
 ## Run locally
 
 ```bash
@@ -33,8 +43,9 @@ cd frontend && npm install && npm run dev      # NEXT_PUBLIC_API_URL defaults to
 ```
 
 With no LLM configured, an offline stand-in runs every path (useful for development and tests, not for real interviews).
-With no Gnani key, offline speech stand-ins run too. `pytest` runs 29 tests in about 90 s with zero credits, including full
-interviews over WebSockets, reconnects, barge-in, a forced time-budget wrap, tab takeover, what-if and the swap test.
+With no Gnani key, offline speech stand-ins run too. `pytest` runs 38 tests in about 90 s with zero credits, including full
+interviews over WebSockets, reconnects, a server killed mid-interview and replaced, barge-in, a candidate pausing mid-answer,
+the model being down, a forced time-budget wrap, tab takeover, what-if and the swap test.
 
 ```bash
 python -m tools.adversary --mode fake       # self-audit plumbing, offline
@@ -46,7 +57,7 @@ python -m tools.loadsim --steps 10 50 100   # concurrency on one worker
 
 Next.js (TypeScript, AudioWorklet capture, Web Audio playback) · FastAPI · LangGraph (the interviewer is a state graph; the
 probe/move-on/wrap policy is plain, unit-tested Python) · PostgreSQL (SQLite for tests) · Gnani Prisma STT and Timbre TTS ·
-any OpenAI-compatible LLM.
+Gnani Evon (any OpenAI-compatible LLM works: set `EVON_BASE_URL`/`EVON_API_KEY` or `LLM_*`).
 
 ## Measured so far
 
