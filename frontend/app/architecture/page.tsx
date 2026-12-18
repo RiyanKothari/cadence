@@ -70,7 +70,7 @@ export default function Architecture() {
             <Box x={780} y={115} w={200} h={56} t="Gnani Timbre" s="text-to-speech" c={C.green} />
             <Box x={780} y={190} w={200} h={56} t="LLM" s="OpenAI-compatible, streamed" c={C.green} />
             <Box x={780} y={280} w={200} h={64} t="PostgreSQL" s="sessions · turns · audio · metrics" c={C.red} />
-            <Arrow d="M220,72 L318,86" c={C.amber} label="WebSocket: PCM + JSON" lx={268} ly={66} />
+            <Arrow d="M220,72 L318,86" c={C.amber} label="WebSocket: PCM + JSON" lx={262} ly={58} />
             <Arrow d="M220,182 L318,312" label="REST" lx={255} ly={250} />
             <Arrow d="M690,88 L778,68" />
             <Arrow d="M690,168 L778,143" />
@@ -83,17 +83,17 @@ export default function Architecture() {
           <Svg h={210}>
             {[["endpoint", 0, 800, C.grey], ["Prisma STT", 800, 380, C.green], ["assess + decide", 1180, 420, C.violet], ["LLM → 1st sentence", 1600, 450, C.violet], ["Timbre 1st sentence", 2050, 420, C.green]].map(([t, a, w, c]: any) => (
               <g key={t}>
-                <rect x={40 + a * 0.36} y={50} width={w * 0.36 - 3} height={36} rx="6" fill={c} fillOpacity=".22" stroke={c} />
-                <text x={40 + a * 0.36 + (w * 0.36) / 2} y={73} textAnchor="middle" fontSize="11" fill="#eef0f5">{t}</text>
+                <rect x={40 + a * 0.32} y={50} width={w * 0.32 - 3} height={36} rx="6" fill={c} fillOpacity=".22" stroke={c} />
+                <text x={40 + a * 0.32 + (w * 0.32) / 2} y={73} textAnchor="middle" fontSize="11" fill="#eef0f5">{t}</text>
               </g>
             ))}
-            <rect x={40 + 2470 * 0.36} y={50} width={60} height={36} rx="6" fill={C.amber} />
-            <text x={40 + 2470 * 0.36 + 30} y={73} textAnchor="middle" fontSize="11" fill="#1a0f05">speaks</text>
-            <rect x={40 + 1950 * 0.36} y={110} width={100} height={26} rx="6" fill="none" stroke={C.amber} strokeDasharray="4 3" />
-            <text x={40 + 1950 * 0.36 + 50} y={127} textAnchor="middle" fontSize="11" fill={C.amber}>filler if late</text>
-            <rect x={40 + 2470 * 0.36} y={110} width={150} height={26} rx="6" fill="none" stroke={C.green} />
-            <text x={40 + 2470 * 0.36 + 75} y={127} textAnchor="middle" fontSize="11" fill="#9aa1b2">sentences 2…n pipelined</text>
-            {[0, 1000, 2000].map((t) => <g key={t}><line x1={40 + t * 0.36} x2={40 + t * 0.36} y1={150} y2={160} stroke="#6b7285" /><text x={40 + t * 0.36} y={176} fontSize="11" fill="#6b7285" textAnchor="middle">{t / 1000} s</text></g>)}
+            <rect x={40 + 2470 * 0.32} y={50} width={60} height={36} rx="6" fill={C.amber} />
+            <text x={40 + 2470 * 0.32 + 30} y={73} textAnchor="middle" fontSize="11" fill="#1a0f05">speaks</text>
+            <rect x={40 + 1950 * 0.32} y={110} width={100} height={26} rx="6" fill="none" stroke={C.amber} strokeDasharray="4 3" />
+            <text x={40 + 1950 * 0.32 + 50} y={127} textAnchor="middle" fontSize="11" fill={C.amber}>filler if late</text>
+            <rect x={40 + 2470 * 0.32} y={110} width={150} height={26} rx="6" fill="none" stroke={C.green} />
+            <text x={40 + 2470 * 0.32 + 75} y={127} textAnchor="middle" fontSize="11" fill="#9aa1b2">sentences 2…n pipelined</text>
+            {[0, 1000, 2000].map((t) => <g key={t}><line x1={40 + t * 0.32} x2={40 + t * 0.32} y1={150} y2={160} stroke="#6b7285" /><text x={40 + t * 0.32} y={176} fontSize="11" fill="#6b7285" textAnchor="middle">{t / 1000} s</text></g>)}
             <text x={40} y={30} fontSize="12" fill="#9aa1b2">candidate stops talking</text>
           </Svg>
         </Sec>
