@@ -76,6 +76,30 @@ def same_work(resume_claim: dict, spoken: dict) -> bool:
     return bool(_work_words(resume_claim) & _work_words(spoken))
 
 
+_WN = r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|fifty|hundred)"
+_TEAM = re.compile(rf"\b(?:team of {_WN}|{_WN}[- ](?:member|person|people|engineers?|developers?)\b|(?:managing|managed|leading|led) {_WN} (?:engineers|people|developers))", re.I)
+_SOLO = re.compile(r"\b(?:(?:all |completely |entirely )?(?:alone|by myself|on my own|single[- ]handedly)|nobody else|no one else|just me)\b", re.I)
+
+
+def rule_claims(text: str) -> list[dict]:
+    """Team size and working alone, read from the words themselves. Contradicting these is the commonest way an
+    inflated story gives itself away, so it does not depend on the model noticing."""
+    out = []
+    for sent in re.split(r"(?<=[.!?])\s+|\s+(?=to be honest|honestly|actually)\b", text):
+        def around(m):   # the words around the match, so the quote is checkable against what was said
+            w0 = sent[:m.start()].split()[-5:]
+            w1 = sent[m.end():].split()[:5]
+            return " ".join(w0 + [m.group(0)] + w1)[:200]
+        m = _TEAM.search(sent)
+        if m:
+            n = next(g for g in m.groups() if g)
+            out.append({"key": "team_size", "value": f"{n} people", "project": "", "quote": around(m)})
+        m = _SOLO.search(sent)
+        if m:
+            out.append({"key": "team_size", "value": "alone", "project": "", "quote": around(m)})
+    return out[:3]
+
+
 def conflicts(a: dict, b: dict) -> bool:
     if a["key"] != b["key"]:
         return False

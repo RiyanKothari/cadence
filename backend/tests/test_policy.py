@@ -160,3 +160,23 @@ def test_an_ack_about_something_else_is_not_spoken():
     assert render(d, lang="en-IN") == ["Which part of the booking flow did you change?"]
     d.assessment["ack"] = "A race condition in booking, got it."
     assert render(d, lang="en-IN")[0] == "A race condition in booking, got it."
+
+
+def test_team_size_and_working_alone_are_read_from_the_words():
+    from app.agent import claims as cg
+    a = cg.clean(cg.rule_claims("i let the checkout redesign at my internship i was managing a team of eight engineers and we shipped it in a month"), "t1", 1, "x",
+                 source="i let the checkout redesign at my internship i was managing a team of eight engineers and we shipped it in a month")
+    said = "to be honest i built the whole checkout alone end to end because nobody else on the project knew react"
+    b = cg.clean(cg.rule_claims(said), "t2", 2, "x", source=said)
+    assert a and b and cg.conflicts(a[0], b[0])
+    st = {"claims": a, "contradictions": []}
+    assert cg.find_new_contradiction(st, b)
+
+
+def test_a_list_of_buzzwords_cannot_score_above_one():
+    from app.evaluation.evaluator import _cap_for_lists, is_term_list
+    lst = "kubernetes docker microservices kafka redis postgres react nextjs aws lambda terraform observability prometheus grafana"
+    assert is_term_list(lst) and is_term_list("agile scrum stakeholder management conflict resolution cross functional collaboration okrs")
+    assert not is_term_list("we had a bug in the card totals so i looked at the logs and fixed the rounding")
+    assert _cap_for_lists(3, [{"quote": lst}]) == 1
+    assert _cap_for_lists(3, [{"quote": lst}, {"quote": "i reproduced it with parallel requests and added a unique constraint"}]) == 3

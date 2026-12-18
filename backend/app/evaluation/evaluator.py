@@ -115,6 +115,28 @@ def _score(v) -> int | None:
     return x if 1 <= x <= 4 else None
 
 
+_FUNCTION = set("""i we my me our you it is was were are be been the a an and but so because then that this to of in on for with
+at by from as if when which who what how why not no or did do had have has just they he she them there here""".split())
+_DID = re.compile(r"\b(i|we|my|me)\b", re.I)
+
+
+def is_term_list(quote: str) -> bool:
+    """'kubernetes docker microservices kafka redis ...': terms strung together, no sentence about anything the
+    candidate did. Natural speech is roughly 40% function words; a buzzword list is close to none."""
+    w = re.findall(r"[a-z']+", quote.lower())
+    if len(w) < 6:
+        return False
+    return sum(x in _FUNCTION for x in w) / len(w) < 0.12
+
+
+def _cap_for_lists(sc: int | None, ev: list[dict]) -> int | None:
+    """A score above 1 needs at least one quote that is a sentence about the candidate's own work, not a term list.
+    (In the real-voice audit, a candidate who only recited buzzwords was scored 3 by the model, citing the lists.)"""
+    if sc is None or sc <= 1 or not ev:
+        return sc
+    return sc if any(not is_term_list(e["quote"]) for e in ev) else 1
+
+
 def _find(sample: list, c: dict) -> dict | None:
     for x in sample:
         if isinstance(x, dict) and str(x.get("criterion_id") or "").replace("criterion_id=", "").strip() == c["id"]:
@@ -137,7 +159,7 @@ def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: 
                 continue
             ev, dropped = _verify(item, cand_by_id)
             dropped_total += dropped
-            sc = _score(item.get("score"))
+            sc = _cap_for_lists(_score(item.get("score")), ev)
             if sc is not None and sc >= 2 and not ev:
                 sc, unsupported = None, unsupported + 1
             per_sample.append((sc, ev, (item.get("rationale") or "")[:400]))
