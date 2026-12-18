@@ -1,0 +1,107 @@
+"use client";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import Nav from "@/components/Nav";
+import Gate from "@/components/Gate";
+import { api } from "@/lib/api";
+
+type Crit = { name: string; description: string; weight: number; must_have: boolean };
+
+function Create({ onDone }: { onDone: (id: string) => void }) {
+  const [title, setTitle] = useState("");
+  const [jd, setJd] = useState("");
+  const [lang, setLang] = useState("en-IN");
+  const [dur, setDur] = useState(12);
+  const [crit, setCrit] = useState<Crit[]>([]);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+
+  async function suggest() {
+    setBusy("suggest");
+    try { setCrit((await api("/api/criteria/suggest", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd }) })).criteria); }
+    catch { setErr("Could not suggest criteria."); }
+    setBusy("");
+  }
+  async function create() {
+    setBusy("create");
+    try {
+      const iv = await api("/api/interviews", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd, language: lang, duration_min: dur, criteria: crit }) });
+      onDone(iv.id);
+    } catch { setErr("Could not create the interview."); setBusy(""); }
+  }
+  const set = (i: number, k: keyof Crit, v: any) => setCrit(crit.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
+
+  return (
+    <div className="card stack fade-in">
+      <h3>New interview</h3>
+      <div className="grid g3">
+        <div style={{ gridColumn: "span 2" }}><label>Role</label><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Backend Engineer Intern" /></div>
+        <div className="grid g2">
+          <div><label>Language</label><select value={lang} onChange={(e) => setLang(e.target.value)}><option value="en-IN">English</option><option value="hi-IN">Hindi / Hinglish</option></select></div>
+          <div><label>Minutes</label><input type="number" min={5} max={45} value={dur} onChange={(e) => setDur(+e.target.value)} /></div>
+        </div>
+      </div>
+      <div><label>Job description (optional, used to suggest criteria and questions)</label><textarea value={jd} onChange={(e) => setJd(e.target.value)} /></div>
+      <div className="row between">
+        <label style={{ margin: 0 }}>Evaluation criteria</label>
+        <div className="row">
+          <button className="btn sm" disabled={!title || !!busy} onClick={suggest}>{busy === "suggest" ? "Thinking…" : "Suggest from the role"}</button>
+          <button className="btn sm ghost" onClick={() => setCrit([...crit, { name: "", description: "", weight: 3, must_have: false }])}>+ Add</button>
+        </div>
+      </div>
+      {crit.map((c, i) => (
+        <div key={i} className="grid" style={{ gridTemplateColumns: "1.2fr 2fr 112px 120px 36px", alignItems: "center" }}>
+          <input value={c.name} onChange={(e) => set(i, "name", e.target.value)} placeholder="Criterion" />
+          <input value={c.description} onChange={(e) => set(i, "description", e.target.value)} placeholder="What good looks like" />
+          <select value={c.weight} onChange={(e) => set(i, "weight", +e.target.value)}>{[1, 2, 3, 4, 5].map((w) => <option key={w} value={w}>weight {w}</option>)}</select>
+          <label className="row small" style={{ margin: 0 }}><input type="checkbox" checked={c.must_have} onChange={(e) => set(i, "must_have", e.target.checked)} /> must-have</label>
+          <button className="btn sm ghost" onClick={() => setCrit(crit.filter((_, j) => j !== i))}>×</button>
+        </div>
+      ))}
+      {!crit.length && <p className="small dim" style={{ margin: 0 }}>Leave empty and Cadence will propose criteria from the role.</p>}
+      <div className="row">
+        <button className="btn primary" disabled={!title || !!busy} onClick={create}>{busy === "create" ? "Writing the question plan…" : "Create interview link"}</button>
+        {err && <span className="err">{err}</span>}
+      </div>
+    </div>
+  );
+}
+
+export default function Recruiter() {
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [creating, setCreating] = useState(false);
+  const router = useRouter();
+  useEffect(() => { api("/api/interviews", { admin: true }).then(setRows).catch(() => setRows([])); }, []);
+  return (
+    <>
+      <Nav />
+      <Gate>
+        <main className="wrap section stack">
+          <div className="row between">
+            <div><div className="tiny">Hiring team</div><h1 style={{ fontSize: 40 }}>Interviews</h1></div>
+            <button className="btn primary" onClick={() => setCreating(!creating)}>{creating ? "Close" : "New interview"}</button>
+          </div>
+          {creating && <Create onDone={(id) => router.push(`/recruiter/interviews/${id}`)} />}
+          <div className="card">
+            <table>
+              <thead><tr><th>Role</th><th>Language</th><th>Length</th><th>Criteria</th><th>Candidates</th></tr></thead>
+              <tbody>
+                {(rows || []).map((r) => (
+                  <tr key={r.id} className="click" onClick={() => router.push(`/recruiter/interviews/${r.id}`)}>
+                    <td><Link href={`/recruiter/interviews/${r.id}`}>{r.title}</Link></td>
+                    <td className="muted">{r.language === "hi-IN" ? "Hindi" : "English"}</td>
+                    <td className="muted">{r.duration_min} min</td>
+                    <td className="muted">{r.criteria.map((c: any) => c.name).join(", ")}</td>
+                    <td>{r.candidates}</td>
+                  </tr>
+                ))}
+                {rows && !rows.length && <tr><td colSpan={5} className="dim">No interviews yet. Create one to get a shareable link.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </main>
+      </Gate>
+    </>
+  );
+}

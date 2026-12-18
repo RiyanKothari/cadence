@@ -92,7 +92,7 @@ tr.click:hover td { background: #161a24; cursor: pointer; }
 .quote .meta { font-style: normal; font-family: var(--sans); font-size: 12px; color: var(--dim); margin-top: 6px; display: flex; gap: 10px; align-items: center; }
 .kpi { font-family: var(--serif); font-size: 34px; line-height: 1; }
 .kpi small { font-size: 14px; color: var(--dim); font-family: var(--sans); margin-left: 4px; }
-.section { padding: 40px 0; }
+.section { padding-top: 40px; padding-bottom: 40px; }
 .hr { height: 1px; background: var(--line); margin: 22px 0; }
 .fade-in { animation: fi .5s ease both; }
 @keyframes fi { from { opacity: 0; transform: translateY(6px); } }

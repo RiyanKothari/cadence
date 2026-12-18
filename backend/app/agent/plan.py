@@ -88,7 +88,7 @@ def next_topic(state: dict, plan: list[dict], remaining_s: float) -> dict | None
     """The next uncovered topic that still fits. A topic that cannot fit is skipped and recorded, never rushed."""
     by_id = {p["id"]: p for p in plan}
     for tid in state["order"]:
-        if tid in state["covered"] or tid in state["skipped"]:
+        if tid in state["covered"] or tid in state["skipped"] or tid == state.get("current"):
             continue
         p = by_id[tid]
         if remaining_s - WRAP_S >= p["min_s"]:

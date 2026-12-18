@@ -174,7 +174,17 @@ class Brain:
             d = Directive("resume", q, cur["id"] if cur else "", reason="reconnected")
         elif obs["wc"] == 0:
             d = Directive("empty", q, cur["id"] if cur else "", reason="nothing intelligible heard")
+        elif "manipulation_attempt" in obs["flags"] and st.get("redirects_topic", {}).get(st.get("current") or "", 0) >= 1:
+            # A second attempt on the same topic: do not argue again. Note it and move the interview on.
+            d = decide_policy(st, plan, elapsed, budget, {"quality": 0, "gaps": []})
+            if d.act == "probe":
+                st["probes"] = cur["max_probes"] if cur else 0
+                d = decide_policy(st, plan, elapsed, budget, {"quality": 0, "gaps": []})
+            d.answer, d.flags = text, obs["flags"]
+            d.reason = "repeated attempt to instruct the interviewer; flagged and moved on without engaging"
         elif "manipulation_attempt" in obs["flags"]:
+            rt = st.setdefault("redirects_topic", {})
+            rt[st.get("current") or ""] = rt.get(st.get("current") or "", 0) + 1
             d = Directive("redirect", q, cur["id"] if cur else "", answer=text, flags=obs["flags"], reason="candidate tried to instruct the interviewer or ask for a score; flagged, not obeyed")
         else:
             d = Directive("clarify", q, cur["id"] if cur else "", answer=text, reason="candidate asked for the question again")

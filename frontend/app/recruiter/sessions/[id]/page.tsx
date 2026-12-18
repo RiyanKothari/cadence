@@ -1,0 +1,255 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { useParams } from "next/navigation";
+import Nav from "@/components/Nav";
+import Gate from "@/components/Gate";
+import ClaimMap from "@/components/ClaimMap";
+import { API, adminKey, api, fmtTime } from "@/lib/api";
+
+const ACT: Record<string, string> = {
+  open: "opening", next: "new topic", probe: "follow-up", clarify: "rephrased", redirect: "redirect", wrap: "close", nudge: "nudge",
+  resume: "resumed after drop", empty: "didn't catch", readback: "read-back", contradiction: "conflict check", continue: "continued after 'mm-hm'",
+};
+const REC_TEXT: Record<string, string> = { advance: "Advance", review: "Needs a human look", reject: "Do not advance" };
+
+function useAudio() {
+  const cache = useRef<Record<string, string>>({});
+  const el = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState("");
+  async function play(turnId: string) {
+    if (!cache.current[turnId]) {
+      const r = await fetch(`${API}/api/turns/${turnId}/audio.wav`, { headers: { "X-Admin": adminKey() } });
+      if (!r.ok) return;
+      cache.current[turnId] = URL.createObjectURL(await r.blob());
+    }
+    el.current?.pause();
+    const a = new Audio(cache.current[turnId]);
+    el.current = a;
+    a.onended = () => setPlaying("");
+    setPlaying(turnId);
+    a.play();
+  }
+  return { play, playing };
+}
+
+export default function Review() {
+  const { id } = useParams<{ id: string }>();
+  const [d, setD] = useState<any>(null);
+  const [focus, setFocus] = useState("");
+  const [weights, setWeights] = useState<Record<string, { weight: number; must_have: boolean }>>({});
+  const [whatif, setWhatif] = useState<any>(null);
+  const [note, setNote] = useState("");
+  const [fairBusy, setFairBusy] = useState(false);
+  const audio = useAudio();
+  const load = () => api(`/api/sessions/${id}/review`, { admin: true }).then((x) => { setD(x); if (x.evaluation?.note) setNote(x.evaluation.note); return x; });
+  useEffect(() => { load(); }, [id]);
+  useEffect(() => {
+    if (!d || (d.evaluation?.status === "done" && (!fairBusy || d.evaluation.result.fairness))) { if (d?.evaluation?.result?.fairness) setFairBusy(false); return; }
+    const t = setTimeout(load, 2500);
+    return () => clearTimeout(t);
+  }, [d, fairBusy]);
+  useEffect(() => {
+    if (!d?.evaluation?.result || !Object.keys(weights).length) return;
+    const t = setTimeout(() => api(`/api/sessions/${id}/whatif`, { method: "POST", admin: true, body: JSON.stringify({ criteria: Object.entries(weights).map(([k, v]) => ({ criterion_id: k, ...v })) }) }).then(setWhatif), 200);
+    return () => clearTimeout(t);
+  }, [weights]);
+
+  if (!d) return <><Nav /><Gate><div className="wrap"><p>Loading…</p></div></Gate></>;
+  const ev = d.evaluation, res = ev?.result, q = d.quality, s = d.session;
+  const jump = (turnId: string) => { setFocus(turnId); document.getElementById(`t-${turnId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); };
+  async function decide(decision: string) {
+    await api(`/api/sessions/${id}/decision`, { method: "POST", admin: true, body: JSON.stringify({ decision, note }) });
+    load();
+  }
+
+  return (
+    <>
+      <Nav />
+      <Gate>
+        <main className="wrap section stack">
+          <div className="row between wrapflex">
+            <div>
+              <div className="tiny">{d.interview.title} · {new Date(s.created_at).toLocaleString()}</div>
+              <h1 style={{ fontSize: 42 }}>{s.name}</h1>
+              <div className="row small muted" style={{ marginTop: 6 }}>
+                <span>{fmtTime(q.interview_s)} of {fmtTime(q.budget_s)}</span>·<span>{q.topics_covered}/{q.topics_total} topics</span>
+                {s.consent_at && <>·<span title={`consent text ${s.consent_version}`}>consented {new Date(s.consent_at).toLocaleTimeString()}</span></>}
+                {s.flags?.length > 0 && <span className="pill bad">integrity flag: tried to instruct the interviewer</span>}
+              </div>
+            </div>
+            {res && (
+              <div className="card" style={{ minWidth: 300 }}>
+                <div className="tiny">AI recommendation (advisory)</div>
+                <div className="row" style={{ marginTop: 8 }}>
+                  <span className={`pill ${res.recommendation}`} style={{ fontSize: 15, padding: "6px 14px" }}>{REC_TEXT[res.recommendation]}</span>
+                  <span className="kpi">{res.overall ?? "–"}<small>/ 4</small></span>
+                </div>
+                <div className="small muted" style={{ marginTop: 8 }}>confidence <b>{res.confidence}</b> · {res.samples} independent evaluations</div>
+              </div>
+            )}
+          </div>
+
+          {!res && <div className="notice">{ev?.status === "failed" ? "Evaluation failed; it will be retried automatically." : "Evaluating… every score is being checked against the candidate's own words."}</div>}
+
+          {res && (
+            <>
+              {res.summary && <p style={{ fontFamily: "var(--serif)", fontSize: 19, color: "var(--ink)", margin: 0 }}>{res.summary}</p>}
+              {res.concerns?.length > 0 && <div className="notice warn">{res.concerns.map((c: string, i: number) => <div key={i}>{c}</div>)}</div>}
+
+              <div className="grid g2">
+                {res.criteria.map((c: any) => (
+                  <div key={c.criterion_id} className="card">
+                    <div className="row between">
+                      <div className="row"><h3>{c.name}</h3>{c.must_have && <span className="pill warn">must-have</span>}</div>
+                      <span className="mono">{c.score ?? "—"}<span className="dim">/4</span></span>
+                    </div>
+                    <div className="bar" style={{ margin: "10px 0" }}><i style={{ width: `${((c.score || 0) / 4) * 100}%` }} /></div>
+                    <div className="row small" style={{ gap: 8 }}>
+                      <span className={`pill ${c.confidence === "high" ? "good" : c.confidence === "low" ? "bad" : "warn"}`}>{c.confidence} confidence</span>
+                      {c.status !== "scored" && <span className="pill">{c.status.replace("_", " ")}</span>}
+                      <span className="dim">weight {c.weight}</span>
+                    </div>
+                    <p className="small" style={{ marginBottom: 4 }}>{c.rationale}</p>
+                    {c.evidence.map((e: any, i: number) => (
+                      <div key={i} className="quote">
+                        “{e.quote}”
+                        <div className="meta">
+                          <button className="btn sm" onClick={() => audio.play(e.turn_id)}>{audio.playing === e.turn_id ? "playing…" : "▶ hear it"}</button>
+                          <a onClick={() => jump(e.turn_id)} style={{ cursor: "pointer" }}>at {fmtTime(e.start_s)} in transcript</a>
+                          <span className="pill good">verified quote</span>
+                          {e.confirmed && <span className="pill violet">confirmed by candidate</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+
+              <div className="card stack">
+                <div className="row between"><h3>Claim map</h3><span className="small dim">green ring: confirmed on read-back · amber: corrected · red: conflict raised in the interview</span></div>
+                <ClaimMap claims={res.claims} contradictions={res.contradictions} onPick={jump} />
+              </div>
+
+              <div className="grid g2">
+                <div className="card stack">
+                  <h3>What if your priorities were different?</h3>
+                  <p className="small" style={{ margin: 0 }}>Re-decides from the same verified scores. No model involved, so you see exactly how sensitive this outcome is to your weights.</p>
+                  {res.criteria.map((c: any) => {
+                    const w = weights[c.criterion_id] ?? { weight: c.weight, must_have: c.must_have };
+                    return (
+                      <div key={c.criterion_id} className="row">
+                        <span style={{ minWidth: 150 }} className="small">{c.name}</span>
+                        <input type="range" min={0} max={5} value={w.weight} onChange={(e) => setWeights({ ...weights, [c.criterion_id]: { ...w, weight: +e.target.value } })} />
+                        <span className="mono small" style={{ minWidth: 20 }}>{w.weight}</span>
+                        <label className="row small" style={{ margin: 0 }}><input type="checkbox" checked={w.must_have} onChange={(e) => setWeights({ ...weights, [c.criterion_id]: { ...w, must_have: e.target.checked } })} />must</label>
+                      </div>
+                    );
+                  })}
+                  {whatif && (
+                    <div className={`notice ${whatif.flipped ? "warn" : ""}`}>
+                      {whatif.flipped ? <>Recommendation flips: <b>{whatif.was}</b> → <b>{whatif.recommendation}</b></> : <>Recommendation holds: <b>{whatif.recommendation}</b></>} · overall {whatif.overall ?? "–"}
+                    </div>
+                  )}
+                </div>
+
+                <div className="card stack">
+                  <div className="row between">
+                    <h3>Swap test</h3>
+                    <button className="btn sm" disabled={fairBusy} onClick={async () => { setFairBusy(true); await api(`/api/sessions/${id}/fairness`, { method: "POST", admin: true }); load(); }}>{fairBusy ? "Running…" : res.fairness ? "Run again" : "Run"}</button>
+                  </div>
+                  <p className="small" style={{ margin: 0 }}>Re-scores this interview with the answers rewritten: same facts in Hinglish, more polished, more nervous (the score must not move), and with the specifics removed (it must drop).</p>
+                  {res.fairness && (
+                    <table>
+                      <thead><tr><th>Variant</th><th>Expected</th><th>Score change</th><th></th></tr></thead>
+                      <tbody>
+                        {Object.entries(res.fairness.variants).map(([k, v]: any) => {
+                          const vals = Object.values(v.deltas).filter((x) => x !== null) as number[];
+                          return (
+                            <tr key={k}>
+                              <td title={v.sample}>{k}</td>
+                              <td className="muted small">{v.expect === "drop" ? "should drop" : "no change"}</td>
+                              <td className="mono">{vals.map((x) => (x > 0 ? `+${x}` : `${x}`)).join("  ")}</td>
+                              <td>{v.pass === null ? <span className="dim">–</span> : <span className={`pill ${v.pass ? "good" : "bad"}`}>{v.pass ? "pass" : "fail"}</span>}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="split">
+            <div className="card">
+              <div className="row between"><h3>Transcript</h3><span className="small dim">grey notes show why Maya asked what she asked</span></div>
+              <div className="scroll" style={{ marginTop: 10 }}>
+                {d.turns.map((t: any) => (
+                  <div key={t.id} id={`t-${t.id}`} className={focus === t.id ? "hl" : ""} style={{ padding: "10px 8px", borderBottom: "1px solid #1d212c" }}>
+                    <div className="row small" style={{ gap: 8 }}>
+                      <span className="mono dim">{fmtTime(t.started_s)}</span>
+                      <b style={{ color: t.role === "ai" ? "var(--amber)" : "var(--blue)" }}>{t.role === "ai" ? "Maya" : s.name.split(" ")[0]}</b>
+                      {t.role === "ai" && t.act && <span className="pill violet">{ACT[t.act] || t.act}</span>}
+                      {t.role === "candidate" && t.has_audio && <button className="btn sm ghost" onClick={() => audio.play(t.id)}>{audio.playing === t.id ? "playing…" : "▶"}</button>}
+                    </div>
+                    <div style={{ marginTop: 4, fontFamily: t.role === "ai" ? "var(--serif)" : "var(--sans)", fontSize: t.role === "ai" ? 16 : 14.5, lineHeight: 1.55 }}>
+                      {t.interrupted ? <>{t.spoken_text}<span className="pill bad" style={{ marginLeft: 6 }}>candidate cut in here</span><div className="dim small" style={{ textDecoration: "line-through" }}>{t.text.slice(t.spoken_text.replace(/ \.\.\.$/, "").length)}</div></> : t.text}
+                    </div>
+                    {t.role === "candidate" && t.reason && <div className="small dim" style={{ marginTop: 4 }}>→ {t.reason}</div>}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="stack">
+              <div className="card stack">
+                <h3>Your decision</h3>
+                <textarea placeholder="Note for the record (optional)" value={note} onChange={(e) => setNote(e.target.value)} style={{ minHeight: 60 }} />
+                <div className="row">
+                  {(["advance", "hold", "reject"] as const).map((x) => (
+                    <button key={x} className={`btn sm ${ev?.decision === x ? "on" : ""}`} disabled={!res} onClick={() => decide(x)}>{x}</button>
+                  ))}
+                </div>
+                {ev?.decided_at && <div className="small dim">Recorded {new Date(ev.decided_at).toLocaleString()}: {ev.decision}</div>}
+              </div>
+
+              <div className="card">
+                <h3>Conversation quality</h3>
+                <div className="grid g2" style={{ marginTop: 12 }}>
+                  <div><div className="kpi">{q.first_audio_p50_ms ? (q.first_audio_p50_ms / 1000).toFixed(1) : "–"}<small>s</small></div><div className="tiny">median reply time</div></div>
+                  <div><div className="kpi">{q.first_audio_p95_ms ? (q.first_audio_p95_ms / 1000).toFixed(1) : "–"}<small>s</small></div><div className="tiny">p95 reply time</div></div>
+                  <div><div className="kpi">{q.time_used_pct ?? "–"}<small>%</small></div><div className="tiny">of time budget</div></div>
+                  <div><div className="kpi">{q.candidate_share != null ? Math.round(q.candidate_share * 100) : "–"}<small>%</small></div><div className="tiny">candidate talk share</div></div>
+                </div>
+                <div className="hr" />
+                <table className="small"><tbody>
+                  <tr><td>Follow-ups / rephrasings</td><td className="mono">{q.probes} / {q.clarifications}</td></tr>
+                  <tr><td>Candidate talked over Maya</td><td className="mono">{q.interruptions}× (handled)</td></tr>
+                  <tr><td>Reconnects</td><td className="mono">{q.reconnects}</td></tr>
+                  <tr><td>Topics skipped for time</td><td className="mono">{q.topics_skipped}</td></tr>
+                  <tr><td>Fillers used to hide latency</td><td className="mono">{q.fillers}</td></tr>
+                  <tr><td>Ended because</td><td className="mono">{q.end_reason || "–"}</td></tr>
+                </tbody></table>
+              </div>
+
+              {res && (
+                <div className="card small">
+                  <h3>How this was evaluated</h3>
+                  <ul className="muted" style={{ paddingLeft: 18, lineHeight: 1.8 }}>
+                    <li>The evaluator saw words only. Blind to: {res.blind.join(", ")}.</li>
+                    <li>{res.samples} independent evaluations, combined by median; disagreement lowers confidence.</li>
+                    <li>{res.quality_checks.quotes_dropped} quote(s) the model could not match to the transcript were thrown out.</li>
+                    <li>{res.quality_checks.scores_discarded_unsupported} score(s) without supporting words were discarded.</li>
+                    <li>The recommendation is computed by rule from the scores, not written by the model.</li>
+                    <li>Model: <span className="mono">{res.model}</span></li>
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
+        </main>
+      </Gate>
+    </>
+  );
+}

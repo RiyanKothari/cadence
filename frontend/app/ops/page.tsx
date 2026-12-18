@@ -1,0 +1,89 @@
+"use client";
+import { useEffect, useState } from "react";
+import Nav from "@/components/Nav";
+import Gate from "@/components/Gate";
+import { api } from "@/lib/api";
+
+function Spark({ data }: { data: number[] }) {
+  if (data.length < 2) return <p className="small dim">Not enough replies yet.</p>;
+  const W = 520, H = 90, max = Math.max(...data, 2500);
+  const pts = data.map((v, i) => `${(i / (data.length - 1)) * W},${H - (v / max) * H}`).join(" ");
+  const y2s = H - (2000 / max) * H;
+  return (
+    <svg viewBox={`0 0 ${W} ${H + 4}`} style={{ width: "100%" }}>
+      <line x1="0" x2={W} y1={y2s} y2={y2s} stroke="#4fd1a1" strokeDasharray="3 4" opacity=".5" />
+      <text x={W - 4} y={y2s - 4} textAnchor="end" fontSize="10" fill="#4fd1a1">2 s target</text>
+      <polyline points={pts} fill="none" stroke="#f3a95b" strokeWidth="2" />
+    </svg>
+  );
+}
+
+const ms = (v: number | null | undefined) => (v == null ? "–" : v >= 1000 ? `${(v / 1000).toFixed(2)} s` : `${Math.round(v)} ms`);
+
+export default function Ops() {
+  const [d, setD] = useState<any>(null);
+  useEffect(() => {
+    const f = () => api("/api/ops/summary", { admin: true }).then(setD).catch(() => {});
+    f();
+    const t = setInterval(f, 3000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <>
+      <Nav />
+      <Gate>
+        <main className="wrap section stack">
+          <div className="row between"><div><div className="tiny">Operations</div><h1 style={{ fontSize: 40 }}>Conversation quality, live</h1></div><span className="pill live"><span className="dot pulse" />refreshing every 3 s</span></div>
+          {d && (
+            <>
+              <div className="grid g4">
+                <div className="card"><div className="kpi">{d.live_now}</div><div className="tiny">interviews live on this worker</div></div>
+                <div className="card"><div className="kpi">{ms(d.latency.first_audio_p50_ms)}</div><div className="tiny">median reply time</div></div>
+                <div className="card"><div className="kpi">{ms(d.latency.first_audio_p95_ms)}</div><div className="tiny">p95 reply time</div></div>
+                <div className="card"><div className="kpi">{d.latency.under_2s != null ? Math.round(d.latency.under_2s * 100) : "–"}<small>%</small></div><div className="tiny">replies under 2 s</div></div>
+              </div>
+              <div className="split">
+                <div className="card stack">
+                  <h3>Reply time, last 60 replies</h3>
+                  <p className="small" style={{ margin: 0 }}>From the end of the candidate's speech to the first audio byte of Maya's answer.</p>
+                  <Spark data={d.latency_series} />
+                  <table className="small"><tbody>
+                    <tr><td>Endpointing (silence waited)</td><td className="mono">{ms(d.latency.endpoint_p50_ms)} median</td></tr>
+                    <tr><td>Speech-to-text (Prisma)</td><td className="mono">{ms(d.latency.stt_p50_ms)} median · {ms(d.stage_p95_ms.stt)} p95</td></tr>
+                    <tr><td>LLM to first sentence</td><td className="mono">{ms(d.latency.llm_first_p50_ms)} median · {ms(d.stage_p95_ms.llm_first)} p95</td></tr>
+                    <tr><td>Text-to-speech, first sentence (Timbre)</td><td className="mono">{ms(d.latency.tts_first_p50_ms)} median · {ms(d.stage_p95_ms.tts_first)} p95</td></tr>
+                    <tr><td>Event-loop lag (worker saturation)</td><td className="mono">{ms(d.loop_lag?.p50_ms)} p50 · {ms(d.loop_lag?.p99_ms)} p99</td></tr>
+                  </tbody></table>
+                </div>
+                <div className="stack">
+                  <div className="card">
+                    <h3>Sessions</h3>
+                    <table className="small" style={{ marginTop: 8 }}><tbody>
+                      {Object.entries(d.sessions).map(([k, v]: any) => <tr key={k}><td>{k}</td><td className="mono">{v}</td></tr>)}
+                      <tr><td>reconnects (total)</td><td className="mono">{d.reconnects_total}</td></tr>
+                    </tbody></table>
+                  </div>
+                  <div className="card">
+                    <h3>Recommendations</h3>
+                    <div className="row wrapflex" style={{ marginTop: 10 }}>
+                      {Object.entries(d.recommendations).map(([k, v]: any) => <span key={k} className={`pill ${k}`}>{k} · {v}</span>)}
+                    </div>
+                  </div>
+                  <div className="card">
+                    <h3>Events on this worker</h3>
+                    <table className="small" style={{ marginTop: 8 }}><tbody>
+                      {Object.entries(d.counters).map(([k, v]: any) => <tr key={k}><td>{k.replaceAll("_", " ")}</td><td className="mono">{v}</td></tr>)}
+                      <tr><td>LLM</td><td className="mono">{d.llm}</td></tr>
+                      <tr><td>STT / TTS</td><td className="mono">{d.providers.stt.provider} / {d.providers.tts.provider}</td></tr>
+                      {d.providers.stt.queue_wait_s != null && <tr><td>Queued behind provider key limit</td><td className="mono">{d.providers.stt.queue_wait_s.toFixed(1)} s</td></tr>}
+                    </tbody></table>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </main>
+      </Gate>
+    </>
+  );
+}

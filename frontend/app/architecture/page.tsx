@@ -1,0 +1,171 @@
+import Nav from "@/components/Nav";
+
+type B = { x: number; y: number; w: number; h: number; t: string; s?: string; c?: string };
+const C = { amber: "#f3a95b", blue: "#74a7ff", green: "#4fd1a1", violet: "#b48cff", red: "#ff6b6b", grey: "#6b7285" };
+
+function Box({ x, y, w, h, t, s, c = C.blue }: B) {
+  return (
+    <g>
+      <rect x={x} y={y} width={w} height={h} rx="10" fill="#151821" stroke={c} strokeOpacity=".7" />
+      <text x={x + w / 2} y={y + (s ? h / 2 - 3 : h / 2 + 5)} textAnchor="middle" fontSize="14" fill="#eef0f5" fontWeight="500">{t}</text>
+      {s && <text x={x + w / 2} y={y + h / 2 + 15} textAnchor="middle" fontSize="11" fill="#9aa1b2">{s}</text>}
+    </g>
+  );
+}
+function Arrow({ d, c = C.grey, label, lx, ly, dash }: { d: string; c?: string; label?: string; lx?: number; ly?: number; dash?: boolean }) {
+  return (
+    <g>
+      <path d={d} stroke={c} strokeWidth="1.6" fill="none" markerEnd="url(#ah)" strokeDasharray={dash ? "5 4" : undefined} />
+      {label && <text x={lx} y={ly} fontSize="11" fill="#9aa1b2" textAnchor="middle">{label}</text>}
+    </g>
+  );
+}
+function Svg({ h, children }: { h: number; children: React.ReactNode }) {
+  return (
+    <svg viewBox={`0 0 1000 ${h}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7285" /></marker></defs>
+      {children}
+    </svg>
+  );
+}
+function Sec({ n, title, children, lead }: { n: string; title: string; lead: string; children: React.ReactNode }) {
+  return (
+    <section className="card stack" style={{ marginBottom: 22 }}>
+      <div className="tiny">{n}</div>
+      <h2>{title}</h2>
+      <p style={{ margin: 0, maxWidth: 820 }}>{lead}</p>
+      {children}
+    </section>
+  );
+}
+
+export default function Architecture() {
+  return (
+    <>
+      <Nav />
+      <main className="wrap section">
+        <div className="tiny">Architecture</div>
+        <h1 style={{ marginBottom: 12 }}>How Cadence works</h1>
+        <p style={{ maxWidth: 760, fontSize: 17 }}>
+          One rule shapes everything: <b style={{ color: "var(--ink)" }}>no interview lives in a process</b>. Every utterance, every decision and the
+          interviewer's whole memory are written to Postgres as they happen. A worker is just audio plumbing around that record, so it can die,
+          be redeployed or be replaced mid-sentence, and the next one carries on.
+        </p>
+
+        <Sec n="1 · System" title="The pieces" lead="Next.js serves the candidate room and the hiring-team console. A FastAPI worker holds one WebSocket per live interview: microphone audio in, interviewer audio out. Gnani Prisma transcribes, Timbre speaks, an LLM (any OpenAI-compatible endpoint) assesses and phrases. Postgres is the only source of truth.">
+          <Svg h={400}>
+            <Box x={20} y={40} w={200} h={64} t="Candidate room" s="Next.js · AudioWorklet 16 kHz" c={C.amber} />
+            <Box x={20} y={150} w={200} h={64} t="Hiring console" s="review · what-if · swap test" c={C.amber} />
+            <Box x={20} y={260} w={200} h={64} t="Ops & audit pages" s="latency · loop lag · scorecard" c={C.amber} />
+            <rect x={300} y={20} width={400} height={330} rx="14" fill="none" stroke="#262b38" strokeDasharray="4 5" />
+            <text x={500} y={42} textAnchor="middle" fontSize="12" fill="#6b7285">FastAPI worker (stateless, N replicas)</text>
+            <Box x={320} y={60} w={170} h={56} t="LiveSession" s="VAD · barge-in · clock" />
+            <Box x={510} y={60} w={170} h={56} t="Interviewer graph" s="LangGraph" c={C.violet} />
+            <Box x={320} y={140} w={170} h={56} t="Speaking pipeline" s="sentence-streamed TTS" />
+            <Box x={510} y={140} w={170} h={56} t="Claim graph" s="read-back · conflicts" c={C.violet} />
+            <Box x={320} y={220} w={170} h={56} t="Evaluator" s="k=3 · quote-verified" c={C.green} />
+            <Box x={510} y={220} w={170} h={56} t="Sweeper" s="resumes jobs after restarts" />
+            <Box x={320} y={296} w={360} h={40} t="REST API · recruiter auth · consent ledger" />
+            <Box x={780} y={40} w={200} h={56} t="Gnani Prisma" s="speech-to-text, en-IN / hi-IN" c={C.green} />
+            <Box x={780} y={115} w={200} h={56} t="Gnani Timbre" s="text-to-speech" c={C.green} />
+            <Box x={780} y={190} w={200} h={56} t="LLM" s="OpenAI-compatible, streamed" c={C.green} />
+            <Box x={780} y={280} w={200} h={64} t="PostgreSQL" s="sessions · turns · audio · metrics" c={C.red} />
+            <Arrow d="M220,72 L318,86" c={C.amber} label="WebSocket: PCM + JSON" lx={268} ly={66} />
+            <Arrow d="M220,182 L318,312" label="REST" lx={255} ly={250} />
+            <Arrow d="M690,88 L778,68" />
+            <Arrow d="M690,168 L778,143" />
+            <Arrow d="M690,100 L778,210" />
+            <Arrow d="M690,316 L778,312" c={C.red} label="every turn" lx={734} ly={306} />
+          </Svg>
+        </Sec>
+
+        <Sec n="2 · One reply" title="From the end of an answer to Maya's first word" lead="The answer ends when 800 ms of silence follow speech (an adaptive energy endpointer that learns the room). The clip goes to Prisma; the graph assesses it; the LLM's reply streams, and the first complete sentence is sent to Timbre while the rest is still being written. If nothing is ready after 1.15 s, a pre-synthesised 'mm-hm' plays, so silence never feels dead. Each stage is timed on every reply and shown on the ops page.">
+          <Svg h={210}>
+            {[["endpoint", 0, 800, C.grey], ["Prisma STT", 800, 380, C.green], ["assess + decide", 1180, 420, C.violet], ["LLM → 1st sentence", 1600, 450, C.violet], ["Timbre 1st sentence", 2050, 420, C.green]].map(([t, a, w, c]: any) => (
+              <g key={t}>
+                <rect x={40 + a * 0.36} y={50} width={w * 0.36 - 3} height={36} rx="6" fill={c} fillOpacity=".22" stroke={c} />
+                <text x={40 + a * 0.36 + (w * 0.36) / 2} y={73} textAnchor="middle" fontSize="11" fill="#eef0f5">{t}</text>
+              </g>
+            ))}
+            <rect x={40 + 2470 * 0.36} y={50} width={60} height={36} rx="6" fill={C.amber} />
+            <text x={40 + 2470 * 0.36 + 30} y={73} textAnchor="middle" fontSize="11" fill="#1a0f05">speaks</text>
+            <rect x={40 + 1950 * 0.36} y={110} width={100} height={26} rx="6" fill="none" stroke={C.amber} strokeDasharray="4 3" />
+            <text x={40 + 1950 * 0.36 + 50} y={127} textAnchor="middle" fontSize="11" fill={C.amber}>filler if late</text>
+            <rect x={40 + 2470 * 0.36} y={110} width={150} height={26} rx="6" fill="none" stroke={C.green} />
+            <text x={40 + 2470 * 0.36 + 75} y={127} textAnchor="middle" fontSize="11" fill="#9aa1b2">sentences 2…n pipelined</text>
+            {[0, 1000, 2000].map((t) => <g key={t}><line x1={40 + t * 0.36} x2={40 + t * 0.36} y1={150} y2={160} stroke="#6b7285" /><text x={40 + t * 0.36} y={176} fontSize="11" fill="#6b7285" textAnchor="middle">{t / 1000} s</text></g>)}
+            <text x={40} y={30} fontSize="12" fill="#9aa1b2">candidate stops talking</text>
+          </Svg>
+        </Sec>
+
+        <Sec n="3 · The interviewer" title="The model describes; the policy decides" lead="Each candidate turn runs through a LangGraph state graph. Cheap checks in code go first (silence, 'can you repeat that', prompt-injection patterns), so those cost no model call and cannot be argued with. Otherwise the LLM describes the answer (quality 0–3, gaps, claims) and a deterministic, unit-tested policy chooses: probe, move on, or wrap, under the time budget. Must-have topics are asked first; a topic that no longer fits is skipped and recorded, never rushed.">
+          <Svg h={250}>
+            <Box x={20} y={95} w={130} h={56} t="candidate turn" c={C.amber} />
+            <Box x={190} y={95} w={130} h={56} t="observe" s="code only" />
+            <Box x={370} y={20} w={170} h={56} t="fixed act" s="clarify · redirect · nudge" />
+            <Box x={370} y={95} w={170} h={56} t="assess" s="LLM: quality, gaps, claims" c={C.violet} />
+            <Box x={370} y={175} w={170} h={56} t="read-back reply" s="confirmed / corrected" c={C.green} />
+            <Box x={590} y={95} w={150} h={56} t="decide" s="probe · next · wrap" />
+            <Box x={790} y={95} w={190} h={56} t="claim graph" s="conflict? → ask once; metric? → read back" c={C.violet} />
+            <Arrow d="M150,123 L188,123" />
+            <Arrow d="M320,113 L368,52" label="silence, repeat, injection" lx={305} ly={70} />
+            <Arrow d="M320,123 L368,123" />
+            <Arrow d="M320,133 L368,200" label="awaiting read-back" lx={300} ly={185} />
+            <Arrow d="M540,123 L588,123" />
+            <Arrow d="M740,123 L788,123" />
+          </Svg>
+        </Sec>
+
+        <Sec n="4 · Disruptions" title="Talk over it, drop it, refresh it, redeploy it" lead="The browser stops Maya's audio the moment the candidate speaks over her (local detection, zero round-trip) and reports how many milliseconds were actually heard, so the transcript records 'heard up to here'. A short 'mm-hm' over Maya just lets her finish her sentence. On any disconnect the client reconnects with backoff; the server loads the session, restores the interviewer's memory and either answers the turn it never answered or says sorry and repeats the question. The interview clock only runs while connected. A second tab takes over the first via a connection epoch in the database, which also works across workers.">
+          <Svg h={230}>
+            {["Candidate", "Worker A", "Postgres", "Worker B"].map((t, i) => (
+              <g key={t}><text x={110 + i * 260} y={24} textAnchor="middle" fontSize="13" fill="#eef0f5">{t}</text><line x1={110 + i * 260} x2={110 + i * 260} y1={34} y2={220} stroke="#262b38" /></g>
+            ))}
+            <Arrow d="M110,55 L368,55" label="answer audio" lx={240} ly={50} />
+            <Arrow d="M370,75 L628,75" c={C.red} label="turn + agent state committed" lx={500} ly={70} />
+            <text x={370} y={105} textAnchor="middle" fontSize="12" fill={C.red}>✕ redeploy: "closing, reconnect in 400 ms"</text>
+            <Arrow d="M110,135 L888,135" c={C.amber} label="reconnect, same token" lx={500} ly={130} />
+            <Arrow d="M888,160 L632,160" c={C.red} label="load session, turns, memory" lx={760} ly={155} />
+            <Arrow d="M888,195 L112,195" c={C.green} label="unanswered turn? answer it. Otherwise: 'sorry, we got cut off…'" lx={500} ly={190} />
+          </Svg>
+        </Sec>
+
+        <Sec n="5 · Evaluation" title="Every score has a receipt" lead="The evaluator sees words only: the candidate's name is redacted and no audio, voice or accent signal reaches it. Three independent samples score each criterion against behavioural anchors and must quote the candidate. Code then checks every quote against the cited turn (fuzzy, so speech-to-text slips survive); invented quotes are dropped and any score above 1 left without a verified quote is discarded. Scores combine by median; disagreement lowers confidence. The recommendation is a rule over the numbers (must-haves gate it), never model prose, and it is advisory: a person decides, and that decision is recorded.">
+          <Svg h={150}>
+            {[["transcript", "name redacted", C.amber], ["3 samples", "anchored rubric", C.violet], ["verify quotes", "drop invented", C.green], ["discard", "unsupported scores", C.red], ["median + confidence", "", C.blue], ["rule-based rec.", "advisory", C.blue], ["human decision", "recorded", C.amber]].map(([t, s, c], i) => (
+              <g key={t}>
+                <Box x={10 + i * 141} y={40} w={124} h={60} t={t} s={s} c={c} />
+                {i < 6 && <Arrow d={`M${134 + i * 141},70 L${149 + i * 141},70`} />}
+              </g>
+            ))}
+            <text x={500} y={130} textAnchor="middle" fontSize="12" fill="#9aa1b2">plus, on demand: what-if (re-decide with other weights, no model) and the swap test (re-score rewritten answers)</text>
+          </Svg>
+        </Sec>
+
+        <Sec n="6 · Scale" title="From one worker to 10,000 concurrent interviews" lead="A live interview costs a worker one WebSocket, a 20 ms numpy endpointer and a few awaits: it is I/O-bound. Event-loop lag is exported as the saturation signal; the load simulator measures how many interviews one worker holds before lag grows. Because no state lives in a worker, scaling out is adding replicas behind a WebSocket-aware load balancer, autoscaled on live sessions per worker.">
+          <div className="grid g3">
+            {[
+              ["Workers", "Stateless; any replica can resume any interview. Autoscale on live-sessions-per-worker and loop lag p99. Drain on deploy: send 'closing', clients reconnect elsewhere."],
+              ["Database", "Postgres for state (one row write per turn, about one write per 5 s per interview: ~2k writes/s at 10k). Audio moves to object storage at scale; the turn row keeps the key."],
+              ["Providers", "The real ceiling. Prisma allows one active request per API key, which this build queues for. At 10k, a key pool or an enterprise quota per region, with a per-key concurrency limiter."],
+              ["Evaluations", "Off the voice path: rows marked pending are claimed by a sweeper, so a crash mid-evaluation is retried, never lost. At scale this becomes a queue (Redis streams / SQS) with the same contract."],
+              ["Fan-out", "Ops counters move from process memory to Prometheus; the ops page reads aggregates. Recruiter live status comes from the session's last_seen, not from any one worker."],
+              ["Regions", "Voice is latency-bound: pin each interview to the region of its candidate, with that region's provider endpoints. Postgres per region; recruiters read through a replica."],
+            ].map(([t, d]) => <div key={t} className="card" style={{ background: "var(--bg2)" }}><h3 style={{ color: "var(--amber)" }}>{t}</h3><p className="small" style={{ marginBottom: 0 }}>{d}</p></div>)}
+          </div>
+        </Sec>
+
+        <Sec n="7 · Choices" title="Stack and why" lead="">
+          <table className="small"><tbody>
+            <tr><td>Frontend</td><td>Next.js (App Router, TypeScript), AudioWorklet capture resampled to 16 kHz PCM, Web Audio playback queue with local barge-in.</td></tr>
+            <tr><td>Backend</td><td>FastAPI + uvicorn, one asyncio task per live interview, SQLAlchemy async (asyncpg in production, SQLite for tests).</td></tr>
+            <tr><td>Agent framework</td><td>LangGraph: the interviewer is an explicit state graph, so each route is testable; the policy nodes are plain Python.</td></tr>
+            <tr><td>Speech</td><td>Gnani Prisma (STT, REST per utterance after endpointing) and Timbre (TTS, per sentence). Fillers are synthesised once at start-up.</td></tr>
+            <tr><td>LLM</td><td>Any OpenAI-compatible endpoint, streamed for speech and JSON mode for assessment and evaluation. An offline fake runs every test and the load simulator with zero credits.</td></tr>
+            <tr><td>Database</td><td>PostgreSQL. The interview is an append-only list of turns plus one JSON document of interviewer memory per session.</td></tr>
+          </tbody></table>
+        </Sec>
+      </main>
+    </>
+  );
+}

@@ -13,7 +13,7 @@ from .audio import SR, pcm_to_wav, silence, tone, wav_to_pcm
 BASE = "https://api.vachana.ai"
 RETRY = {429, 500, 502, 503, 504, 530}
 
-VOICES = {"en-IN": "Shivani", "hi-IN": "Shivani"}
+VOICES = {"en-IN": "Kalpana", "hi-IN": "Shivani"}   # Maya's voice
 TTS_LANG = {"en-IN": "en-IN", "hi-IN": "hi-IN"}
 
 
