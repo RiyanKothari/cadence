@@ -111,6 +111,8 @@ class LiveSession:
         self.flags: list[str] = []
         self.last_ai_text = ""
         self.name = ""
+        self.nudge_after = self.cfg.nudge_after_s
+        self.barge_ms = 600
         self.withdrawn = False                          # the candidate withdrew consent: write nothing more, ever
 
     # ----------------------------------------------------------------------------------------------- plumbing
@@ -146,7 +148,9 @@ class LiveSession:
             self.sid = sess.id
             iv = sess.interview
             self.interview = {"id": iv.id, "title": iv.title, "language": iv.language, "duration_min": iv.duration_min,
-                              "criteria": iv.criteria, "plan": iv.plan}
+                              "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or ""}
+            self.accommodation = bool(sess.accommodation)
+            self.human_requested = sess.human_requested_at is not None
             self.name = sess.candidate_name or ""
             self.consented = sess.consent_at is not None
             self.st = dict(sess.agent_state or {}) or initial_state(iv.plan, iv.criteria)
@@ -172,6 +176,12 @@ class LiveSession:
             if last_ai:
                 self.last_ai_text = last_ai.spoken_text or last_ai.text
         self.budget = self.interview["duration_min"] * 60.0
+        if getattr(self, "accommodation", False):
+            # Asked for on the consent page: longer pauses before Maya speaks, more time, and no talking over.
+            self.budget *= 1.25
+            self.ep = Endpointer(max(self.cfg.endpoint_silence_ms, 1600), self.cfg.max_utterance_s, pause_ms=700)
+            self.nudge_after = max(self.cfg.nudge_after_s, 30.0)
+            self.barge_ms = 900
         return True
 
     def prewarm(self) -> None:
@@ -229,7 +239,7 @@ class LiveSession:
 
     def kw(self) -> dict:
         return dict(st=self.st, plan=self.interview["plan"], criteria=self.interview["criteria"], elapsed=self.elapsed,
-                    budget=self.budget, title=self.interview["title"], language=self._lang())
+                    budget=self.budget, title=self.interview["title"], language=self._lang(), role_facts=self.interview.get("role_facts", ""))
 
     # ----------------------------------------------------------------------------------------------- main loop
     async def run(self) -> None:
@@ -391,7 +401,7 @@ class LiveSession:
             inf["held"], inf["held_by_voice"] = False, False
             self.think = asyncio.create_task(self.turn(inf["last_utt"], inf["end_at"], True))
         # Server-side barge-in for clients that do not report it: sustained speech while the AI is audible.
-        if self.ep.speaking and self.ai_playing() and self.ep.speech_ms >= 600 and not self.barge_flag:
+        if self.ep.speaking and self.ai_playing() and self.ep.speech_ms >= self.barge_ms and not self.barge_flag:
             await self.interrupt("server")
         if not was_speaking and self.ep.speaking:
             await self.send({"t": "candidate_speaking"})
@@ -401,7 +411,7 @@ class LiveSession:
             return
         text = task.result() or ""
         if self.ep.speaking and self.ep.speech_ms == speech_ms and UNFINISHED.search(text.strip()):
-            self.ep.hold(HOLD_MS)
+            self.ep.hold(HOLD_MS + (900 if getattr(self, "accommodation", False) else 0))
             self.d.counters["endpoint_holds"] += 1
 
     async def _stt(self, pcm: bytes) -> str:
@@ -586,8 +596,14 @@ class LiveSession:
         m["llm_first_ms"] = (_now() - t0) * 1000
         apply_directive(self.st, d, self.elapsed, self.interview["plan"])
         for f in d.flags:
-            if f not in self.flags:
+            if f not in self.flags and f != "human_requested":
                 self.flags.append(f)
+        if self.st.get("human_requested") and not self.human_requested:
+            self.human_requested = True
+            async with db.session() as s:
+                sess = await s.get(models.Session, self.sid)
+                sess.human_requested_at = dt.datetime.now(dt.timezone.utc)
+                await s.commit()
         await self.update_turn(turn_id, assessment={**{k: v for k, v in d.assessment.items() if k not in ("ack", "probe", "readback")},
                                                      "decision": d.act, "reason": d.reason, "flags": d.flags,
                                                      **({"audio": m["audio"]} if m.get("audio") else {})},
@@ -742,7 +758,7 @@ class LiveSession:
                 await self.force_wrap()
                 continue
             ref = max(self.last_voice_at, self.play_cursor)
-            if not busy and now - ref > self.cfg.nudge_after_s:
+            if not busy and now - ref > self.nudge_after:
                 self.last_voice_at = now
                 self.nudges_q += 1
                 if self.nudges_q > 3:

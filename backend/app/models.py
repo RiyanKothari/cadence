@@ -29,6 +29,9 @@ class Interview(Base):
     duration_min: Mapped[int] = mapped_column(Integer, default=15)
     criteria: Mapped[list] = mapped_column(JSON, default=list)   # [{id,name,description,weight,must_have,anchors}]
     plan: Mapped[list] = mapped_column(JSON, default=list)       # [{id,criterion_id,question,probe_hints,budget_s,max_probes}]
+    # What Maya may tell a candidate who asks about the role. She answers only from this, word for word, and
+    # passes every other question to the hiring team rather than guess.
+    role_facts: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     sessions: Mapped[list["Session"]] = relationship(back_populates="interview")
 
@@ -52,6 +55,8 @@ class Session(Base):
     ended_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     end_reason: Mapped[str] = mapped_column(String(32), default="")
     integrity_flags: Mapped[list] = mapped_column(JSON, default=list)
+    human_requested_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    accommodation: Mapped[bool] = mapped_column(Boolean, default=False)  # longer pauses, more time, never cut off
     interview: Mapped[Interview] = relationship(back_populates="sessions")
     turns: Mapped[list["Turn"]] = relationship(back_populates="session", order_by="Turn.seq")
     evaluation: Mapped["Evaluation | None"] = relationship(back_populates="session", uselist=False)
@@ -102,5 +107,7 @@ class Evaluation(Base):
     decision: Mapped[str] = mapped_column(String(12), default="")       # human: advance|reject|hold
     decision_note: Mapped[str] = mapped_column(Text, default="")
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    candidate_message: Mapped[str] = mapped_column(Text, default="")    # what the candidate is told, in the recruiter's words
+    share_feedback: Mapped[bool] = mapped_column(Boolean, default=False) # show the candidate their evidence, without scores
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     session: Mapped[Session] = relationship(back_populates="evaluation")

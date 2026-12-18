@@ -11,6 +11,7 @@ type Crit = { name: string; description: string; weight: number; must_have: bool
 function Create({ onDone }: { onDone: (id: string) => void }) {
   const [title, setTitle] = useState("");
   const [jd, setJd] = useState("");
+  const [facts, setFacts] = useState("");
   const [lang, setLang] = useState("en-IN");
   const [dur, setDur] = useState(12);
   const [crit, setCrit] = useState<Crit[]>([]);
@@ -26,7 +27,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
   async function create() {
     setBusy("create");
     try {
-      const iv = await api("/api/interviews", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd, language: lang, duration_min: dur, criteria: crit }) });
+      const iv = await api("/api/interviews", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd, language: lang, duration_min: dur, criteria: crit, role_facts: facts }) });
       onDone(iv.id);
     } catch { setErr("Could not create the interview."); setBusy(""); }
   }
@@ -43,6 +44,9 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
         </div>
       </div>
       <div><label>Job description (optional, used to suggest criteria and questions)</label><textarea value={jd} onChange={(e) => setJd(e.target.value)} /></div>
+      <div><label>Role facts Maya may share (optional, one per line)</label>
+        <textarea value={facts} onChange={(e) => setFacts(e.target.value)} placeholder={"The role is hybrid, three days a week in the Bengaluru office.\nShortlisted candidates have one live technical round within a week."} />
+        <div className="small dim">At the end, candidates can ask about the role. Maya answers only with these lines, word for word; anything else (and pay, unless you list it) is passed to you rather than guessed.</div></div>
       <div className="row between">
         <label style={{ margin: 0 }}>Evaluation criteria</label>
         <div className="row">

@@ -20,6 +20,26 @@ Live: _(set after deploy)_ · Demo video: _(set after recording)_ · Architectur
 | **Unbreakable session** | All interview state lives in Postgres. Any worker resumes any interview; the clock runs only while connected; a second tab takes over. | Refresh, network drop or redeploy mid-answer: the interview carries on. |
 | **Self-audit** | `tools/adversary.py`: seven synthetic candidates (strong, nervous, waffler, keyword-stuffer, prompt-injector, exaggerator, interrupter) sit full interviews over real WebSockets with Timbre voices and Prisma ears. Results publish to `/audit`. | Gaming resistance is a number, not a claim. It already found two bugs, now fixed. |
 
+## What the market gets wrong, and what Cadence does instead
+
+Before building further I read the 2026 comparisons of AI interviewers (Alex/Apriora, Ribbon, HeyMilo, HireVue, Tenzo,
+Paradox, micro1, Mercor, Sapia and others) and the largest candidate survey on AI interviews (Greenhouse, US, n=1,200).
+Sources: [Greenhouse candidate report](https://www.greenhouse.com/blog/2026-candidate-ai-interview-report),
+[CNBC](https://www.cnbc.com/make-it/2026/09/15/job-seekers-refusing-ai-interviews-blacklisting-employers.html),
+[HeroHunt](https://www.herohunt.ai/blog/best-ai-candidate-interviewers-2026/), [InterviewerSignal](https://interviewersignal.com/blog/best-ai-interviewer-software),
+[Goodfit](https://goodfit.so/guides/best-ai-interview-platforms) (the last three are vendors, so their criticism of rivals is not neutral).
+
+| What candidates or reviewers report | Cadence |
+|---|---|
+| 70% of AI-evaluated candidates were not clearly told beforehand; 39% want to know what is measured. | Consent comes first and names the AI; the consent page lists every criterion Maya assesses, in plain words. Nothing is recorded before "I agree". |
+| 46% want the option of a human interview. | One click on the consent page, or just say "I'd rather speak to a person" mid-interview. The recruiter sees it at the top of the review, as a preference, never a flag. |
+| 51% who finished an AI interview never received an outcome. | The recruiter's decision and message appear on the candidate's own link, with optional feedback: per criterion, the reasoning and the candidate's own words, never scores. |
+| Bots that ignore the candidate's questions, or invent answers. | At the end Maya asks "anything you'd like to ask?" and answers **only** from the role facts the recruiter wrote, word for word. Anything else, and pay unless listed, is passed to the team and shown to the recruiter as "needs your answer". |
+| Bots that interrupt when a candidate breathes, repeat one phrase in a loop (one vendor's agent looped a line ~14 times on camera). | Semantic endpointing waits longer when the words so far end mid-thought; every repeatable line is capped (two "didn't catch that", then the topic is left unscored and Maya moves on). |
+| Bias audits rarely test speech differences; one interviewer told a candidate with nystagmus to "look straight ahead". | Voice only, no camera. An extra-time option (longer pauses, 25% more time, no talking over) is offered to everyone on the consent page. Poor audio is asked again and **never scored**. The evaluator sees words only. |
+| Scores whose reasoning a recruiter cannot check. | Every score has a verified quote you can play; what-if and swap test show how robust it is. |
+| Candidates have no say over their data. | A receipt of what was kept, their own transcript, one-click withdrawal that deletes recording and transcript, voice auto-deleted after 90 days. |
+
 ## The engine, in one paragraph
 
 The candidate's turn ends after 800 ms of silence; transcription has usually already run speculatively at the first

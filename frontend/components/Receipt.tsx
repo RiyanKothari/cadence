@@ -21,6 +21,24 @@ export default function Receipt({ token }: { token: string }) {
   };
   return (
     <div className="card" style={{ marginTop: 28, textAlign: "left" }}>
+      {r.outcome && (
+        <div style={{ marginBottom: 18 }}>
+          <div className="small dim" style={{ letterSpacing: ".08em", textTransform: "uppercase", marginBottom: 6 }}>Outcome</div>
+          <div style={{ fontSize: 22, fontFamily: "var(--serif)" }}>The hiring team decided: {r.outcome}.</div>
+          {r.message && <p style={{ margin: "8px 0 0" }}>{r.message}</p>}
+          {r.feedback?.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <div className="small dim" style={{ marginBottom: 6 }}>Feedback, from what you said</div>
+              {r.feedback.map((f: any, i: number) => (
+                <div key={i} style={{ padding: "6px 0", borderTop: "1px solid var(--line)" }}>
+                  <b>{f.criterion}</b><div className="small">{f.note}</div>
+                  {f.your_words && <div className="small dim" style={{ fontStyle: "italic" }}>You said: “{f.your_words}”</div>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="small dim" style={{ letterSpacing: ".08em", textTransform: "uppercase", marginBottom: 10 }}>What was recorded</div>
       <table className="small"><tbody>
         <tr><td>Consent given</td><td className="mono">{r.consent.at ? new Date(r.consent.at).toLocaleString() : "–"} · v{r.consent.version}</td></tr>
@@ -28,6 +46,10 @@ export default function Receipt({ token }: { token: string }) {
         <tr><td>Your answers</td><td className="mono">{r.answers} (voice kept for {r.audio_kept})</td></tr>
         <tr><td>Voice recording deleted on</td><td className="mono">{r.audio_deleted_on || "–"}</td></tr>
         <tr><td>Review</td><td>{r.review}. The AI does not decide; a person does.</td></tr>
+        {r.human_requested && <tr><td>Human interview</td><td>Requested; the hiring team has been told.</td></tr>}
+        {r.your_questions?.map((q: any, i: number) => (
+          <tr key={`q${i}`}><td>You asked</td><td>“{q.q}” <span className="dim">· {q.answered ? `answered: ${q.answer}` : "passed to the hiring team"}</span></td></tr>
+        ))}
       </tbody></table>
       <div className="row" style={{ marginTop: 14, gap: 10, flexWrap: "wrap" }}>
         <button className="btn ghost" onClick={() => setOpen(!open)}>{open ? "Hide" : "Read"} the transcript</button>

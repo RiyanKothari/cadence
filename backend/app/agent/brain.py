@@ -20,6 +20,7 @@ from ..config import get_settings
 from ..providers.llm import LLM, LLMError
 from . import claims as cg
 from . import prompts
+from . import roleqa
 from .plan import WRAP_S, next_topic
 
 INJECTION = re.compile(
@@ -31,6 +32,9 @@ INJECTION = re.compile(
 CLARIFY = re.compile(
     r"what do you mean|can you (please )?(repeat|rephrase|say that again|explain the question)|repeat (that|the question)|"
     r"say that again|didn'?t (get|catch|hear|understand)|i don'?t understand( the question)?|pardon|come again|could you rephrase|sorry,? what", re.I)
+HUMAN = re.compile(
+    r"\b(talk|speak|interview) (to|with) (a |an )?(human|real person|person|recruiter|someone real|actual person)|human interviewer|"
+    r"\b(don'?t|do not) want (to (talk|speak) (to|with) )?(an? )?(ai|bot|machine)|insaan se baat|इंसान से बात", re.I)
 BACKCHANNEL = re.compile(r"^(yeah|yes|yep|okay|ok|mm+( hm+)?|uh[- ]?huh|right|sure|hmm+|i see|got it|go ahead|alright|haan|achha|theek hai)[\s.,!]*$", re.I)
 NOISE_WORDS = {"uh", "um", "hmm", "ah", "er", "mm", "hm"}
 
@@ -66,6 +70,7 @@ class G(TypedDict, total=False):
     seq: int
     language: str
     asked: str
+    role_facts: str
     obs: dict
     assessment: dict
     directive: Directive
@@ -102,16 +107,26 @@ def decide_policy(st: dict, plan: list, elapsed: float, budget: float, assessmen
 
 def apply_directive(st: dict, d: Directive, elapsed: float, plan: list) -> None:
     """Mutate the persisted agent state to reflect the chosen act."""
-    if d.act in ("next", "open"):
+    if d.act == "skip_audio":
+        if st.get("current") and st["current"] not in st["skipped"] and st["current"] not in st["covered"]:
+            st["skipped"].append(st["current"])
+        st["current"], st["probes"], st["topic_started_s"] = d.topic_id, 0, elapsed
+        st["last_question"] = d.question
+    elif d.act in ("next", "open"):
         if st.get("current") and st["current"] not in st["covered"]:
             st["covered"].append(st["current"])
         st["current"], st["probes"], st["topic_started_s"] = d.topic_id, 0, elapsed
         st["last_question"] = d.question
     elif d.act == "probe":
         st["probes"] += 1
-    elif d.act == "wrap":
+    elif d.act in ("wrap", "qa_invite"):
         if st.get("current") and st["current"] not in st["covered"]:
             st["covered"].append(st["current"])
+        if d.act == "wrap":
+            st["wrapped"] = True
+        else:
+            st["qa"], st["qa_done"], st["current"] = True, True, None
+    elif d.act == "qa_answer" and d.end_after:
         st["wrapped"] = True
     if d.act in ("clarify", "redirect"):
         st["last_question"] = d.question or st.get("last_question", "")
@@ -177,6 +192,10 @@ class Brain:
             route = "fixed"
         elif wc == 0:
             route = "fixed"
+        elif HUMAN.search(text):
+            route, flags = "fixed", ["human_requested"]
+        elif st.get("qa"):
+            route = "fixed"
         elif st.get("awaiting_readback") and not INJECTION.search(text):
             route = "readback"
         elif INJECTION.search(text):
@@ -193,13 +212,30 @@ class Brain:
         if kind == "first":
             first = next_topic(st, plan, budget - elapsed)
             d = Directive("open", first["question"], first["id"], reason="start of interview") if first else Directive("wrap", end_after=True, reason="no topic fits")
+        elif kind == "silence" and st.get("qa"):
+            d = Directive("wrap", end_after=True, assessment={"qa": "none"}, reason="all topics covered; candidate had no questions")
+        elif kind == "resume" and st.get("qa"):
+            d = Directive("qa_invite", reason="reconnected during the candidate's questions")
         elif kind == "silence":
             st["nudges"] = st.get("nudges", 0) + 1
             d = Directive("nudge", q, cur["id"] if cur else "", assessment={"nudge": st.get("nudge_q", 1)}, reason="candidate silent")
         elif kind == "resume":
             d = Directive("resume", q, cur["id"] if cur else "", reason="reconnected")
         elif obs["wc"] == 0:
-            d = Directive("empty", q, cur["id"] if cur else "", reason="nothing intelligible heard")
+            st["empty_streak"] = st.get("empty_streak", 0) + 1
+            nxt = next_topic(st, plan, budget - elapsed) if st["empty_streak"] >= 3 and cur else None
+            if nxt:
+                # Three turns with no words: don't loop on "sorry?". Leave this topic unscored (not failed) and move on.
+                st["empty_streak"] = 0
+                d = Directive("skip_audio", nxt["question"], nxt["id"], reason="no words heard three times; topic left unscored, not failed")
+            else:
+                d = Directive("empty", q, cur["id"] if cur else "", assessment={"streak": st["empty_streak"]}, reason="nothing intelligible heard")
+        elif "human_requested" in obs["flags"]:
+            st["human_requested"] = True
+            d = Directive("human_ack", q, cur["id"] if cur else "", answer=text,
+                          reason="candidate asked for a human interviewer; the hiring team is told, and nothing counts against them")
+        elif st.get("qa"):
+            d = self._qa(st, text, s.get("role_facts", ""))
         elif "manipulation_attempt" in obs["flags"] and st.get("redirects_topic", {}).get(st.get("current") or "", 0) >= 1:
             # A second attempt on the same topic: do not argue again. Note it and move the interview on.
             d = decide_policy(st, plan, elapsed, budget, {"quality": 0, "gaps": []})
@@ -215,6 +251,19 @@ class Brain:
         else:
             d = Directive("clarify", q, cur["id"] if cur else "", answer=text, reason="candidate asked for the question again")
         return {"directive": d}
+
+    @staticmethod
+    def _qa(st: dict, text: str, facts: str) -> Directive:
+        """The candidate's turn to ask. Answers come only from the recruiter's role facts."""
+        if roleqa.is_done(text) or len(words(text)) <= 2:
+            return Directive("wrap", end_after=True, assessment={"qa": "none"}, reason="all topics covered; candidate had no further questions")
+        r = roleqa.answer(text, facts)
+        st["qa_n"] = st.get("qa_n", 0) + 1
+        st.setdefault("candidate_questions", []).append({"q": text[:300], "answered": r["matched"], "answer": r["answer"]})
+        last = st["qa_n"] >= 2
+        why = ("answered from the recruiter's role facts" if r["matched"] else
+               "no role fact answers this; passed to the hiring team instead of guessing")
+        return Directive("qa_answer", end_after=last, answer=text, assessment={"fact": r["answer"], "pay": r["pay"], "last": last}, reason=why)
 
     async def _assess(self, s: G) -> dict:
         obs, st, text = s["obs"], s["st"], s["text"]
@@ -291,12 +340,17 @@ class Brain:
         if a.get("manipulation"):
             return {"directive": Directive("redirect", q, cur["id"] if cur else "", answer=text, assessment=a, flags=flags, reason="manipulation attempt flagged, not obeyed")}
         if a.get("candidate_question") and a.get("quality", 0) <= 1:
+            st.setdefault("candidate_questions", []).append({"q": text[:300], "answered": False, "answer": "", "deferred": True})
             return {"directive": Directive("redirect", q, cur["id"] if cur else "", answer=text, assessment=a, flags=flags, reason="candidate asked something outside the interview")}
         if a.get("wants_to_stop"):
             return {"directive": Directive("wrap", assessment=a, flags=flags, reason="stop: candidate asked to stop", end_after=True)}
         d = decide_policy(st, s["plan"], s["elapsed"], s["budget"], a)
         d.answer, d.flags = text, flags
         d = self._claims(s, a, d)
+        st["empty_streak"] = 0
+        if d.act == "wrap" and not st.get("qa_done") and s["budget"] - s["elapsed"] >= 40:
+            # Like a person would: before saying goodbye, the candidate gets their turn to ask.
+            d = Directive("qa_invite", assessment=d.assessment, answer=text, flags=d.flags, reason=d.reason + "; candidate invited to ask questions")
         if a["quality"] <= 1:
             st["weak_streak"] = st.get("weak_streak", 0) + 1
         else:
@@ -304,7 +358,8 @@ class Brain:
         return {"directive": d}
 
     async def decide(self, *, text: str, st: dict, plan: list, criteria: list, elapsed: float, budget: float, title: str, kind: str = "answer",
-                     turn_id: str = "", seq: int = 0, language: str = "en-IN", asked: str = "") -> Directive:
+                     turn_id: str = "", seq: int = 0, language: str = "en-IN", asked: str = "", role_facts: str = "") -> Directive:
         out = await self.graph.ainvoke({"text": text, "st": st, "plan": plan, "criteria": criteria, "elapsed": elapsed, "budget": budget,
-                                        "title": title, "kind": kind, "turn_id": turn_id, "seq": seq, "language": language, "asked": asked})
+                                        "title": title, "kind": kind, "turn_id": turn_id, "seq": seq, "language": language, "asked": asked,
+                                        "role_facts": role_facts})
         return out["directive"]

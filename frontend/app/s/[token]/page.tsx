@@ -87,6 +87,23 @@ export default function Room() {
             </div>
           ))}
         </div>
+        {s.assessed_on?.length > 0 && (
+          <div className="card" style={{ marginTop: 14 }}>
+            <div className="tiny" style={{ marginBottom: 8 }}>What you will be assessed on</div>
+            {s.assessed_on.map((c: any, i: number) => (
+              <div key={i} style={{ padding: "4px 0" }}><b>{c.name}</b> <span className="dim">· {c.description}</span></div>
+            ))}
+            <div className="small dim" style={{ marginTop: 8 }}>Only what you say counts. Accent, speed, pauses and how you sound do not.</div>
+          </div>
+        )}
+        <label className="row" style={{ marginTop: 14, fontSize: 14, cursor: "pointer", alignItems: "flex-start" }}>
+          <input type="checkbox" checked={!!s.accommodation} onChange={async (e) => {
+            const v = e.target.checked;
+            await api(`/api/s/${token}/prefs`, { method: "POST", body: JSON.stringify({ accommodation: v }) });
+            setS({ ...s, accommodation: v });
+          }} />
+          <span>I'd like more time: longer pauses before Maya replies, 25% more time overall, and she won't talk over me. Useful if you stammer, think aloud, or are speaking in a second language. It is not shown as a mark against you.</span>
+        </label>
         <label className="row" style={{ marginTop: 22, color: "var(--ink)", fontSize: 15, cursor: "pointer" }}>
           <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
           I understand I am talking to an AI, and I agree to be recorded for this interview.
@@ -94,6 +111,11 @@ export default function Room() {
         <div className="row" style={{ marginTop: 18 }}>
           <button className="btn primary" disabled={!agree} onClick={consent}>I agree, continue</button>
           <span className="small dim">Nothing is recorded until you agree. Consent version {s.consent.version}.</span>
+        </div>
+        <div className="small" style={{ marginTop: 22 }}>
+          {s.human_requested
+            ? <span className="dim">You asked to speak with a person. The hiring team has been told and will contact you.</span>
+            : <>Rather talk to a person? <a href="#" style={{ textDecoration: "underline", color: "var(--amber)" }} onClick={async (e) => { e.preventDefault(); await api(`/api/s/${token}/prefs`, { method: "POST", body: JSON.stringify({ human: true }) }); setS({ ...s, human_requested: true }); }}>Ask the hiring team for a human interview</a>. You can still do this one if you like; nothing counts against you either way.</>}
         </div>
       </main>
     );

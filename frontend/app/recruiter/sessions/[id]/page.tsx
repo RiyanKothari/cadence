@@ -8,7 +8,7 @@ import { API, adminKey, api, fmtTime } from "@/lib/api";
 
 const ACT: Record<string, string> = {
   open: "opening", next: "new topic", probe: "follow-up", clarify: "rephrased", redirect: "redirect", wrap: "close", nudge: "nudge",
-  resume: "resumed after drop", empty: "didn't catch", readback: "read-back", contradiction: "conflict check", continue: "continued after 'mm-hm'", unclear: "asked to repeat (audio)",
+  resume: "resumed after drop", empty: "didn't catch", readback: "read-back", contradiction: "conflict check", continue: "continued after 'mm-hm'", unclear: "asked to repeat (audio)", qa_invite: "invited questions", qa_answer: "answered their question", human_ack: "human requested", skip_audio: "moved on (no audio)",
 };
 const REC_TEXT: Record<string, string> = { advance: "Advance", review: "Needs a human look", reject: "Do not advance" };
 
@@ -39,6 +39,8 @@ export default function Review() {
   const [weights, setWeights] = useState<Record<string, { weight: number; must_have: boolean }>>({});
   const [whatif, setWhatif] = useState<any>(null);
   const [note, setNote] = useState("");
+  const [msg, setMsg] = useState("");
+  const [share, setShare] = useState(false);
   const [fairBusy, setFairBusy] = useState(false);
   const audio = useAudio();
   const load = () => api(`/api/sessions/${id}/review`, { admin: true }).then((x) => { setD(x); if (x.evaluation?.note) setNote(x.evaluation.note); return x; });
@@ -58,7 +60,7 @@ export default function Review() {
   const ev = d.evaluation, res = ev?.result, q = d.quality, s = d.session;
   const jump = (turnId: string) => { setFocus(turnId); document.getElementById(`t-${turnId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); };
   async function decide(decision: string) {
-    await api(`/api/sessions/${id}/decision`, { method: "POST", admin: true, body: JSON.stringify({ decision, note }) });
+    await api(`/api/sessions/${id}/decision`, { method: "POST", admin: true, body: JSON.stringify({ decision, note, candidate_message: msg, share_feedback: share }) });
     load();
   }
 
@@ -89,6 +91,8 @@ export default function Review() {
             )}
           </div>
 
+          {s.human_requested_at && <div className="notice">The candidate asked to speak with a person ({new Date(s.human_requested_at).toLocaleString()}). Please arrange a human interview; this is a preference, not a mark against them.</div>}
+          {s.accommodation && <div className="notice">The candidate asked for extra time (longer pauses, 25% more time). Pace is not part of the evaluation.</div>}
           {s.status === "withdrawn" && <div className="notice">The candidate withdrew consent. Their recording, transcript and evaluation were deleted, as the consent they gave promised.</div>}
           {!res && s.status !== "withdrawn" && <div className="notice">{ev?.status === "failed" ? "Evaluation failed; it will be retried automatically." : "Evaluating… every score is being checked against the candidate's own words."}</div>}
 
@@ -206,8 +210,20 @@ export default function Review() {
 
             <div className="stack">
               <div className="card stack">
+                {s.candidate_questions?.length > 0 && (<>
+                  <h3>The candidate asked</h3>
+                  {s.candidate_questions.map((q: any, i: number) => (
+                    <div key={i} className="small" style={{ padding: "4px 0" }}>“{q.q}” <span className={q.answered ? "dim" : ""} style={q.answered ? {} : { color: "var(--amber)" }}>· {q.answered ? `answered from your role facts: ${q.answer}` : "needs your answer"}</span></div>
+                  ))}
+                  <div className="hr" />
+                </>)}
                 <h3>Your decision</h3>
-                <textarea placeholder="Note for the record (optional)" value={note} onChange={(e) => setNote(e.target.value)} style={{ minHeight: 60 }} />
+                <textarea placeholder="Note for the record (optional, internal)" value={note} onChange={(e) => setNote(e.target.value)} style={{ minHeight: 60 }} />
+                <textarea placeholder="Message to the candidate (shown on their link once you advance or reject)" value={msg} onChange={(e) => setMsg(e.target.value)} style={{ minHeight: 60 }} />
+                <label className="row small" style={{ cursor: "pointer" }}>
+                  <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
+                  Share feedback: per criterion, the reasoning and the candidate's own words. Never scores.
+                </label>
                 <div className="row">
                   {(["advance", "hold", "reject"] as const).map((x) => (
                     <button key={x} className={`btn sm ${ev?.decision === x ? "on" : ""}`} disabled={!res} onClick={() => decide(x)}>{x}</button>

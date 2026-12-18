@@ -23,8 +23,16 @@ T = {
         },
         "clarify": "Sure, let me put it another way.",
         "redirect": "I'm only able to run the interview questions, so let's keep to those.",
-        "redirect_q": "I can't help with that one, but the hiring team will be happy to answer it later.",
+        "redirect_q": "Hold that thought: I'll leave time at the end for your questions.",
         "empty": "Sorry, I didn't catch that. Could you say it again?",
+        "human_ack": "Of course. I've noted that you'd like to speak with a person, and the hiring team will be told; it won't count against you. If you'd like to stop here, just say so. Otherwise, here's where we were:",
+        "qa_invite": "That's all my questions. Before we finish, is there anything you'd like to ask about the role or the process?",
+        "qa_pass": "I don't have a confirmed answer to that, so I won't guess. I've noted your question for the hiring team, and they'll get back to you on it.",
+        "qa_pay": "Pay is something the hiring team will discuss with you directly, so I've noted your question for them rather than guess.",
+        "qa_more": "Anything else you'd like to ask?",
+        "qa_wrap": "Thank you for your time. The hiring team will review our conversation and get back to you. You can close this window now.",
+        "empty2": "I'm still not hearing any words, which may be your microphone. Could you check it's not muted, and try once more?",
+        "empty3": "I still can't hear you, so let's not lose your time on this question. We can come back to it. Next:",
         "unclear": "Sorry, your audio broke up a little there, so I'd rather not guess. Could you say that again, maybe a little closer to the mic?",
         "nudge1": "Take your time. I'm here whenever you're ready.",
         "nudge2": "Would it help if I put the question differently?",
@@ -47,8 +55,16 @@ T = {
         },
         "clarify": "ज़रूर, मैं दूसरे तरीके से पूछती हूँ।",
         "redirect": "मैं सिर्फ़ इंटरव्यू के सवाल पूछ सकती हूँ, तो चलिए उन्हीं पर रहते हैं।",
-        "redirect_q": "इसका जवाब हायरिंग टीम आपको बाद में दे देगी।",
+        "redirect_q": "यह सवाल थोड़ी देर के लिए रख लीजिए, आख़िर में मैं आपके सवालों के लिए समय रखूँगी।",
         "empty": "माफ़ कीजिए, मैं सुन नहीं पाई। क्या आप दोबारा बोलेंगे?",
+        "human_ack": "ज़रूर। मैंने नोट कर लिया है कि आप किसी व्यक्ति से बात करना चाहेंगे, हायरिंग टीम को बता दिया जाएगा, और इससे आप पर कोई असर नहीं पड़ेगा। अगर आप यहीं रुकना चाहें तो बता दीजिए। नहीं तो, हम यहाँ थे:",
+        "qa_invite": "मेरे सवाल पूरे हुए। ख़त्म करने से पहले, क्या आप इस रोल या प्रक्रिया के बारे में कुछ पूछना चाहेंगे?",
+        "qa_pass": "इसका पक्का जवाब मेरे पास नहीं है, तो मैं अंदाज़ा नहीं लगाऊँगी। मैंने आपका सवाल हायरिंग टीम के लिए नोट कर लिया है, वे आपको जवाब देंगे।",
+        "qa_pay": "सैलरी के बारे में हायरिंग टीम आपसे सीधे बात करेगी, इसलिए मैंने अंदाज़ा लगाने के बजाय आपका सवाल उनके लिए नोट कर लिया है।",
+        "qa_more": "क्या आप कुछ और पूछना चाहेंगे?",
+        "qa_wrap": "आपके समय के लिए धन्यवाद। हायरिंग टीम बातचीत देखकर आपसे संपर्क करेगी। अब आप यह विंडो बंद कर सकते हैं।",
+        "empty2": "मुझे अब भी कोई शब्द सुनाई नहीं दे रहे, शायद माइक की वजह से। क्या आप देख लेंगे कि माइक म्यूट तो नहीं है, और एक बार फिर कोशिश करेंगे?",
+        "empty3": "मुझे अब भी आवाज़ नहीं आ रही, तो इस सवाल पर आपका समय नहीं गँवाते। हम बाद में इस पर लौट सकते हैं। अगला सवाल:",
         "unclear": "माफ़ कीजिए, आपकी आवाज़ थोड़ी कट रही थी, इसलिए मैं अंदाज़ा नहीं लगाना चाहती। क्या आप माइक के थोड़ा पास आकर दोबारा बोलेंगे?",
         "nudge1": "आराम से सोचिए, मैं यहीं हूँ।",
         "nudge2": "क्या मैं सवाल को दूसरे तरीके से पूछूँ?",
@@ -134,14 +150,29 @@ def render(d, *, lang: str, name: str = "", minutes: int = 15, seq: int = 0, sim
         lead = t["redirect_q"] if "candidate_question" in d.reason or "outside" in d.reason else t["redirect"]
         return [lead, q]
     if d.act == "empty":
-        return [t["empty"]]
+        n = a.get("streak", 1)
+        return [t["empty"] if n <= 1 else t["empty2"]]
+    if d.act == "human_ack":
+        return [t["human_ack"], q] if q else [t["human_ack"].rsplit(".", 1)[0] + "."]
+    if d.act == "qa_invite":
+        return [x for x in [ack, t["qa_invite"]] if x]
+    if d.act == "qa_answer":
+        fact = _clean_line(a.get("fact", ""), 400)
+        line = fact if fact else (t["qa_pay"] if a.get("pay") else t["qa_pass"])
+        if fact and fact[-1] not in ".!?।":
+            line += "."
+        return [line, t["qa_wrap"] if a.get("last") else t["qa_more"]]
     if d.act == "unclear":
         return [t["unclear"]]
     if d.act == "nudge":
         return [t["nudge2"], simple or q] if a.get("nudge", 1) >= 2 else [t["nudge1"]]
     if d.act == "resume":
         return [t["resume"], q] if q else [t["resume"].rstrip(":") + "."]
+    if d.act == "skip_audio":
+        return [t["empty3"], q]
     if d.act == "wrap":
+        if a.get("qa") == "none":
+            return [t["qa_wrap"]]
         key = {"time": "wrap_time", "stop": "wrap_stop"}.get(ended_by, "wrap")
         return [t[key]]
     return [q] if q else [t["empty"]]

@@ -52,7 +52,7 @@ export default function Architecture() {
           be redeployed or be replaced mid-sentence, and the next one carries on.
         </p>
 
-        <Sec n="1 · System" title="The pieces" lead="Next.js serves the candidate room and the hiring-team console. A FastAPI worker holds one WebSocket per live interview: microphone audio in, interviewer audio out. Gnani Prisma transcribes, Timbre speaks, an LLM (any OpenAI-compatible endpoint) assesses and phrases. Postgres is the only source of truth.">
+        <Sec n="1 · System" title="The pieces" lead="Next.js serves the candidate room and the hiring-team console. A FastAPI worker holds one WebSocket per live interview: microphone audio in, interviewer audio out. Gnani Prisma transcribes, Timbre speaks, Gnani Evon (through its OpenAI-compatible server) assesses each answer in one call. Postgres is the only source of truth.">
           <Svg h={400}>
             <Box x={20} y={40} w={200} h={64} t="Candidate room" s="Next.js · AudioWorklet 16 kHz" c={C.amber} />
             <Box x={20} y={150} w={200} h={64} t="Hiring console" s="review · what-if · swap test" c={C.amber} />
@@ -156,7 +156,30 @@ export default function Architecture() {
           </div>
         </Sec>
 
-        <Sec n="7 · Choices" title="Stack and why" lead="">
+        <Sec n="7 · Candidate" title="Built from what candidates say goes wrong" lead="In the largest 2026 candidate survey, 70% of AI-evaluated candidates were not clearly told beforehand, 46% wanted the option of a human, and 51% never heard an outcome. Cadence answers each in the product, not the policy page: consent names the AI and lists what is assessed; an extra-time option (longer pauses, 25% more time, never talked over) is offered to everyone; 'I'd rather speak to a person' is honoured at any point and shown to the recruiter as a preference; at the end Maya invites questions and answers only from the recruiter's own role facts, passing anything else on instead of guessing; poor audio is asked again and never scored; and the candidate's link later shows the outcome, the recruiter's message, optional feedback in their own words, a receipt of what was kept, and one-click withdrawal that deletes it.">
+          <svg viewBox="0 0 900 150" style={{ width: "100%", height: "auto" }}>
+            {[
+              ["Consent", "names the AI, the criteria", "extra time · a human"],
+              ["Mic check", "hears you before it starts", "nothing scored"],
+              ["Interview", "poor audio: asked", "again, never scored"],
+              ["Your questions", "role facts only", "else passed on"],
+              ["Outcome", "decision + message", "feedback in your words"],
+              ["Your data", "receipt · transcript", "withdraw · 90-day audio"],
+            ].map(([h, a, b], i) => (
+              <g key={i}>
+                <rect x={8 + i * 148} y={30} width={134} height={92} rx={12} fill="#161a24" stroke={i === 3 || i === 4 ? C.amber : "#2a3040"} />
+                <text x={75 + i * 148} y={58} textAnchor="middle" fontSize="13" fill="#eef0f5" fontWeight="600">{h}</text>
+                <text x={75 + i * 148} y={82} textAnchor="middle" fontSize="10" fill="#9aa1b2">{a}</text>
+                <text x={75 + i * 148} y={98} textAnchor="middle" fontSize="10" fill="#9aa1b2">{b}</text>
+                {i < 5 && <path d={`M${142 + i * 148},76 l14,0`} stroke="#4a5266" strokeWidth="2" markerEnd="url(#arr7)" />}
+              </g>
+            ))}
+            <defs><marker id="arr7" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4a5266" /></marker></defs>
+            <text x={450} y={142} textAnchor="middle" fontSize="11" fill="#9aa1b2">the candidate's path; amber steps are the ones most AI interviewers leave out</text>
+          </svg>
+        </Sec>
+
+        <Sec n="8 · Choices" title="Stack and why" lead="">
           <table className="small"><tbody>
             <tr><td>Frontend</td><td>Next.js (App Router, TypeScript), AudioWorklet capture resampled to 16 kHz PCM, Web Audio playback queue with local barge-in.</td></tr>
             <tr><td>Backend</td><td>FastAPI + uvicorn, one asyncio task per live interview, SQLAlchemy async (asyncpg in production, SQLite for tests).</td></tr>

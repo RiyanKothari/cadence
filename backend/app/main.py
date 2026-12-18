@@ -90,6 +90,7 @@ class InterviewIn(BaseModel):
     language: str = "en-IN"
     duration_min: int = Field(default=15, ge=5, le=45)
     criteria: list[CriterionIn] = []
+    role_facts: str = Field(default="", max_length=6000)
 
 
 class SuggestIn(BaseModel):
@@ -99,7 +100,7 @@ class SuggestIn(BaseModel):
 
 def iv_out(iv: models.Interview, n_sessions: int | None = None) -> dict:
     return {"id": iv.id, "slug": iv.slug, "title": iv.title, "job_description": iv.job_description, "language": iv.language,
-            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "created_at": iv.created_at.isoformat(),
+            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "created_at": iv.created_at.isoformat(),
             "candidates": n_sessions}
 
 
@@ -116,7 +117,7 @@ async def api_create_interview(body: InterviewIn):
         raise HTTPException(400, "language must be en-IN or hi-IN")
     plan = await build_plan(llm, body.title, body.job_description, body.language, body.duration_min, crit)
     iv = models.Interview(slug=secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")[:8], title=body.title, job_description=body.job_description,
-                          language=body.language, duration_min=body.duration_min, criteria=crit, plan=plan)
+                          language=body.language, duration_min=body.duration_min, criteria=crit, plan=plan, role_facts=body.role_facts)
     async with db.session() as s:
         s.add(iv)
         await s.commit()
@@ -124,7 +125,8 @@ async def api_create_interview(body: InterviewIn):
 
 
 class PlanPatch(BaseModel):
-    questions: dict[str, str]          # plan item id -> question text
+    questions: dict[str, str] = {}     # plan item id -> question text
+    role_facts: str | None = Field(default=None, max_length=6000)
 
 
 @app.patch("/api/interviews/{iid}", dependencies=[Depends(admin)])
@@ -134,6 +136,8 @@ async def api_patch_interview(iid: str, body: PlanPatch):
         if not iv:
             raise HTTPException(404)
         iv.plan = [{**p, "question": body.questions.get(p["id"], p["question"])[:400]} for p in iv.plan]
+        if body.role_facts is not None:
+            iv.role_facts = body.role_facts
         await s.commit()
         return iv_out(iv)
 
@@ -180,9 +184,12 @@ async def api_review(sid: str):
         iv = sess.interview
         head = {"id": sess.id, "name": sess.candidate_name, "status": sess.status, "end_reason": sess.end_reason, "flags": sess.integrity_flags,
                 "created_at": sess.created_at.isoformat(), "consent_at": sess.consent_at.isoformat() if sess.consent_at else None,
-                "consent_version": sess.consent_text_version}
+                "consent_version": sess.consent_text_version, "accommodation": bool(sess.accommodation),
+                "human_requested_at": sess.human_requested_at.isoformat() if sess.human_requested_at else None,
+                "candidate_questions": (sess.agent_state or {}).get("candidate_questions", [])}
         interview = {"id": iv.id, "title": iv.title, "criteria": iv.criteria, "plan": iv.plan, "language": iv.language, "duration_min": iv.duration_min}
         evaluation = {"status": ev.status, "result": ev.result, "decision": ev.decision, "note": ev.decision_note,
+                      "candidate_message": ev.candidate_message, "share_feedback": ev.share_feedback,
                       "decided_at": ev.decided_at.isoformat() if ev.decided_at else None} if ev else None
     return {"session": head, "interview": interview, "turns": turns, "evaluation": evaluation, "quality": await session_quality(sid)}
 
@@ -190,6 +197,8 @@ async def api_review(sid: str):
 class DecisionIn(BaseModel):
     decision: str = Field(pattern="^(advance|reject|hold)$")
     note: str = ""
+    candidate_message: str = Field(default="", max_length=2000)
+    share_feedback: bool = False
 
 
 @app.post("/api/sessions/{sid}/decision", dependencies=[Depends(admin)])
@@ -199,6 +208,7 @@ async def api_decision(sid: str, body: DecisionIn):
         if not ev:
             raise HTTPException(404, "no evaluation yet")
         ev.decision, ev.decision_note, ev.decided_at = body.decision, body.note[:1000], dt.datetime.now(dt.timezone.utc)
+        ev.candidate_message, ev.share_feedback = body.candidate_message, body.share_feedback
         await s.commit()
     return {"ok": True}
 
@@ -342,7 +352,29 @@ async def api_session_public(token: str):
     iv = sess.interview
     return {"status": sess.status, "name": sess.candidate_name, "title": iv.title, "duration_min": iv.duration_min, "language": iv.language,
             "consented": sess.consent_at is not None, "consent": {"version": CONSENT_VERSION, "text": consent_text()},
-            "remaining_s": max(0, round(iv.duration_min * 60 - sess.elapsed_s))}
+            "remaining_s": max(0, round(iv.duration_min * 60 - sess.elapsed_s)),
+            # Candidates want to know what is being measured. Names and descriptions only: never weights or anchors.
+            "assessed_on": [{"name": c["name"], "description": c.get("description", "")} for c in iv.criteria],
+            "accommodation": bool(sess.accommodation), "human_requested": sess.human_requested_at is not None}
+
+
+class PrefsIn(BaseModel):
+    accommodation: bool | None = None   # more time to answer, longer pauses, never talked over
+    human: bool | None = None           # would rather speak with a person
+
+
+@app.post("/api/s/{token}/prefs")
+async def api_prefs(token: str, body: PrefsIn):
+    async with db.session() as s:
+        sess = (await s.execute(select(models.Session).where(models.Session.token == token))).scalar_one_or_none()
+        if not sess:
+            raise HTTPException(404)
+        if body.accommodation is not None and sess.status in ("created", "consented"):
+            sess.accommodation = body.accommodation
+        if body.human and sess.human_requested_at is None:
+            sess.human_requested_at = dt.datetime.now(dt.timezone.utc)
+        await s.commit()
+    return {"ok": True}
 
 
 class ConsentIn(BaseModel):
@@ -392,10 +424,28 @@ async def api_receipt(token: str):
         "answers": sum(1 for t in turns if t.role == "candidate"),
         "audio_kept": sum(1 for t in turns if t.role == "candidate" and t.audio),
         "audio_deleted_on": keep_until.date().isoformat() if keep_until else None,
-        "review": "decided" if (ev and ev.decision) else "with the hiring team",
+        "review": "decided" if (ev and ev.decision in ("advance", "reject")) else "with the hiring team",
+        "outcome": ({"advance": "moving forward", "reject": "not moving forward"}.get(ev.decision) if ev else None),
+        "message": ev.candidate_message if ev and ev.decision in ("advance", "reject") else "",
+        "feedback": _feedback(ev) if ev and ev.share_feedback and ev.decision in ("advance", "reject") else [],
+        "human_requested": sess.human_requested_at is not None,
+        "your_questions": [{"q": q["q"], "answered": q.get("answered", False), "answer": q.get("answer", "")}
+                           for q in (sess.agent_state or {}).get("candidate_questions", [])],
         "transcript": [{"role": "you" if t.role == "candidate" else "Maya", "text": (t.spoken_text if t.interrupted else t.text) if t.role == "ai" else t.text}
                        for t in turns if t.text],
     }
+
+
+def _feedback(ev: models.Evaluation) -> list[dict]:
+    """What a candidate is shown when the recruiter chooses to share feedback: per criterion, the evaluator's reasoning
+    and the candidate's own words behind it. No numbers, no recommendation, no weights."""
+    out = []
+    for c in (ev.result or {}).get("criteria", []):
+        if c.get("status") == "not_reached":
+            continue
+        quote = next((e["quote"] for e in c.get("evidence", []) if e.get("verified")), "")
+        out.append({"criterion": c.get("name", ""), "note": c.get("rationale", ""), "your_words": quote})
+    return out
 
 
 @app.post("/api/s/{token}/withdraw")
