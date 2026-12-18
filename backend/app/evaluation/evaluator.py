@@ -103,7 +103,7 @@ def _score(v) -> int | None:
 
 def _find(sample: list, c: dict) -> dict | None:
     for x in sample:
-        if isinstance(x, dict) and x.get("criterion_id") == c["id"]:
+        if isinstance(x, dict) and str(x.get("criterion_id") or "").replace("criterion_id=", "").strip() == c["id"]:
             return x
     for x in sample:                     # models sometimes key by name instead of id
         if isinstance(x, dict) and str(x.get("criterion_id") or x.get("name") or "").strip().lower() == c["name"].lower():
@@ -261,7 +261,16 @@ async def score(llm: LLM, interview, turns: list, state: dict, flags: list, k: i
         ok = [r for r in res if isinstance(r, dict)]
         if not ok:
             raise LLMError(str([r for r in res if isinstance(r, Exception)][:1]))
-        samples = [r.get("criteria", []) for r in ok]
+        samples = [r.get("criteria", []) if isinstance(r.get("criteria"), list) else [] for r in ok]
+        # A model sometimes leaves a criterion out of its reply. If every sample skipped one, ask again for just those,
+        # with the same number of independent samples, rather than reporting "not enough evidence" for what was said.
+        skipped = [c for c in interview.criteria if all(not _find(sm, c) for sm in samples)]
+        if skipped:
+            sub = SimpleNamespace(**{**{k: getattr(interview, k) for k in ("title", "plan")}, "criteria": skipped})
+            again = await asyncio.gather(*[_one_sample(llm, sub, transcript, cands, t, notes) for t in temps[:len(samples)]], return_exceptions=True)
+            for sm, r in zip(samples, again):
+                if isinstance(r, dict) and isinstance(r.get("criteria"), list):
+                    sm.extend(x for x in r["criteria"] if isinstance(x, dict))
         summary = str(ok[0].get("summary") or "")[:600]
         model_concerns = [str(c)[:300] for c in (ok[0].get("concerns") or []) if isinstance(c, str)][:4]
     rows, qa = combine(interview, samples or [[]], cand_by_id, state, interview.plan)

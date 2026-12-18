@@ -126,3 +126,20 @@ def test_a_rewrite_must_name_the_project_not_just_share_a_generic_word():
     proj = {"name": "migrate the ledger", "summary": "Led a team of 4 engineers to migrate the ledger to Kafka", "tech": ["kafka"]}
     assert not rz.valid_tailored("Tell me about a time you led others through a change. What was hard?", proj)
     assert rz.valid_tailored("When you moved the ledger onto Kafka, what was hardest about bringing the team along?", proj)
+
+
+def test_a_tailored_question_asks_one_thing():
+    proj = {"name": "invoice API p95 latency", "tech": ["redis"]}
+    assert not rz.valid_tailored("Describe how you narrowed down the invoice API latency, and what specific Redis caching strategy you implemented?", proj)
+    assert rz.valid_tailored("How did you narrow down the cause of the high p95 latency in the invoice API?", proj)
+
+
+def test_hindi_tailored_questions_ask_one_thing_in_hindi():
+    proj = {"name": "Payment Reconciliation Service", "tech": ["python"]}
+    assert not rz.valid_tailored("Payment Reconciliation Service में आपने कौन-से हिस्से बनाए, और कैसे गलतियाँ 40% कम कीं?", proj)
+    assert rz.valid_tailored("Payment Reconciliation Service में आपने खुद कौन-से हिस्से डिज़ाइन किए थे?", proj)
+
+
+def test_hindi_double_ask_with_words_between_is_refused():
+    proj = {"name": "invoice API p95 latency", "tech": ["redis"]}
+    assert not rz.valid_tailored("invoice API की latency कम करने में आपने कौन सी समस्या सुलझाई थी और उसका कारण कैसे ढूंढा?", proj)

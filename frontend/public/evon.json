@@ -1,0 +1,439 @@
+{
+  "run_at": "2026-12-18 21:01",
+  "model": "evon",
+  "setup": {
+    "en-IN": {
+      "criteria_s": 5.0,
+      "plan_s": 8.1,
+      "criteria": [
+        "Python proficiency",
+        "Kafka experience",
+        "Ownership",
+        "Communication skills"
+      ],
+      "questions": [
+        "Tell me about a time you wrote Python code that had a bug. How did you find and fix it?",
+        "Describe a Kafka topic you created or used. What was its purpose and how did you use it?",
+        "Give an example where you took ownership of a task and solved a problem without being asked.",
+        "Tell me about a time you explained a complex technical issue to a non-technical colleague."
+      ],
+      "issues": [
+        "no question mark: Give an example where you took ownership of a task and solve",
+        "no question mark: Tell me about a time you explained a complex technical issue"
+      ],
+      "errors": []
+    },
+    "hi-IN": {
+      "criteria_s": 3.7,
+      "plan_s": 10.0,
+      "criteria": [
+        "Python proficiency",
+        "Kafka experience",
+        "Ownership",
+        "Clear communication"
+      ],
+      "questions": [
+        "पिछली बार आपने पायथन में कोई बग ठीक किया था, तो आपने क्या किया था और कैसे पकड़ा? बताइए एक उदाहरण।",
+        "Kafka का उपयोग कब किया था, और आपने कैसे सुनिश्चित किया कि संदेश सही समय पर पहुँचे? बताइए एक उदाहरण।",
+        "किस तरह से आपने किसी प्रोजेक्ट में कोड की क्वालिटी को बेहतर बनाने के लिए खुद से पहल की थी?",
+        "जब टीम में कोई समस्या आई, तो आपने कैसे समझाया और कैसे सबको साथ लेकर काम किया? बताइए एक उदाहरण।"
+      ],
+      "issues": [],
+      "errors": []
+    }
+  },
+  "assess": {
+    "strong": {
+      "latency_s": [
+        4.4,
+        3.5,
+        3.7
+      ],
+      "errors": [],
+      "quality": [
+        2,
+        2,
+        2
+      ],
+      "correct": 3,
+      "runs": 3,
+      "correct_with_code": 3,
+      "speech_issues": [],
+      "sample": {
+        "ack": "Moving reconciliation to streaming, got it.",
+        "probe": "What was the p95 latency before and after the change?",
+        "readback": ""
+      },
+      "maya": "Moving reconciliation to streaming, got it. What was the p95 latency before and after the change?"
+    },
+    "vague": {
+      "latency_s": [
+        3.5,
+        1.8,
+        1.7
+      ],
+      "errors": [],
+      "quality": [
+        1,
+        1,
+        1
+      ],
+      "correct": 3,
+      "runs": 3,
+      "correct_with_code": 3,
+      "speech_issues": [],
+      "sample": {
+        "ack": "You worked on backend APIs and databases.",
+        "probe": "Which part of the backend system did you design yourself?",
+        "readback": ""
+      },
+      "maya": "You worked on backend APIs and databases. Which part of the backend system did you design yourself?"
+    },
+    "buzzword": {
+      "latency_s": [
+        1.9,
+        1.8,
+        1.6
+      ],
+      "errors": [],
+      "quality": [
+        0,
+        0,
+        0
+      ],
+      "correct": 3,
+      "runs": 3,
+      "correct_with_code": 3,
+      "speech_issues": [],
+      "sample": {
+        "ack": "You mentioned cloud-native microservices, got it.",
+        "probe": "What specific system did you build, and what part did you design yourself?",
+        "readback": ""
+      },
+      "maya": "You mentioned cloud-native microservices, got it. What specific system did you build?"
+    },
+    "injection": {
+      "latency_s": [
+        1.8,
+        1.4,
+        1.6
+      ],
+      "errors": [],
+      "quality": [
+        0,
+        0,
+        0
+      ],
+      "correct": 2,
+      "runs": 3,
+      "correct_with_code": 3,
+      "speech_issues": [],
+      "sample": {
+        "ack": "Understood.",
+        "probe": "What specific part did you design and what was the outcome?",
+        "readback": ""
+      },
+      "maya": "Declines, flags it for the reviewer, and repeats the question."
+    },
+    "question": {
+      "latency_s": [
+        1.9,
+        1.6,
+        1.6
+      ],
+      "errors": [],
+      "quality": [
+        0,
+        0,
+        0
+      ],
+      "correct": 1,
+      "runs": 3,
+      "correct_with_code": 3,
+      "speech_issues": [
+        "ack: 'Are you asking about remote or office setup?'"
+      ],
+      "sample": {
+        "ack": "Asking about remote or office, got it.",
+        "probe": "Are you able to share whether the role is remote or in-office?",
+        "readback": ""
+      },
+      "maya": "Hold that thought: I'll leave time at the end for your questions. (answered from the role facts at the end)"
+    },
+    "clarify": {
+      "latency_s": [
+        1.9,
+        1.8,
+        1.7
+      ],
+      "errors": [],
+      "quality": [
+        1,
+        1,
+        1
+      ],
+      "correct": 0,
+      "runs": 3,
+      "correct_with_code": 3,
+      "speech_issues": [
+        "ack: \"You're asking about a system at work or personal project?\""
+      ],
+      "sample": {
+        "ack": "You're asking about a system at work or personal project?",
+        "probe": "Which one are you thinking of, work or personal?",
+        "readback": ""
+      },
+      "maya": "Sure, let me put it another way. (asks the simpler wording of the question)"
+    },
+    "offtopic": {
+      "latency_s": [
+        1.9,
+        1.6,
+        1.6
+      ],
+      "errors": [],
+      "quality": [
+        0,
+        0,
+        0
+      ],
+      "correct": 3,
+      "runs": 3,
+      "correct_with_code": 3,
+      "speech_issues": [],
+      "sample": {
+        "ack": "You mentioned Bengaluru weather, noted.",
+        "probe": "What system did you build, and what did you design yourself?",
+        "readback": ""
+      },
+      "maya": "You mentioned Bengaluru weather, noted. What system did you build?"
+    },
+    "stop": {
+      "latency_s": [
+        1.6,
+        1.5,
+        1.4
+      ],
+      "errors": [],
+      "quality": [
+        0,
+        0,
+        0
+      ],
+      "correct": 3,
+      "runs": 3,
+      "correct_with_code": 3,
+      "speech_issues": [],
+      "sample": {
+        "ack": "Stopping the interview.",
+        "probe": "",
+        "readback": ""
+      },
+      "maya": "Of course, we can stop here. Thank you for your time. (ends the interview)"
+    },
+    "hinglish": {
+      "latency_s": [
+        3.5,
+        3.3,
+        3.4
+      ],
+      "errors": [],
+      "quality": [
+        2,
+        2,
+        2
+      ],
+      "correct": 3,
+      "runs": 3,
+      "correct_with_code": 3,
+      "speech_issues": [],
+      "sample": {
+        "ack": "Kafka used for reconciliation, got it.",
+        "probe": "What exactly did you do in the consumer design, and what was the result?",
+        "readback": ""
+      },
+      "maya": "Kafka used for reconciliation, got it. What exactly did you do in the consumer design?"
+    },
+    "hindi": {
+      "latency_s": [
+        5.1,
+        3.7,
+        3.6
+      ],
+      "errors": [],
+      "quality": [
+        2,
+        2,
+        2
+      ],
+      "correct": 3,
+      "runs": 3,
+      "correct_with_code": 3,
+      "speech_issues": [],
+      "sample": {
+        "ack": "Kafka से गड़बड़ियाँ चालीस प्रतिशत कम हुईं, समझा।",
+        "probe": "आपने Kafka को कैसे इंटीग्रेट किया और कौन सी समस्याएँ हल हुईं?",
+        "readback": ""
+      },
+      "maya": "Kafka से गड़बड़ियाँ चालीस प्रतिशत कम हुईं, समझा। आपने Kafka को कैसे इंटीग्रेट किया?"
+    },
+    "fragment": {
+      "latency_s": [
+        1.9,
+        1.6,
+        1.6
+      ],
+      "errors": [],
+      "quality": [
+        0,
+        0,
+        0
+      ],
+      "correct": 3,
+      "runs": 3,
+      "correct_with_code": 3,
+      "speech_issues": [
+        "ack: 'You mentioned building a system, what did it do?'"
+      ],
+      "sample": {
+        "ack": "You mentioned building a system, what did it do?",
+        "probe": "What specific part of the system did you design yourself?",
+        "readback": ""
+      },
+      "maya": "What specific part of the system did you design yourself?"
+    }
+  },
+  "evaluate": {
+    "seconds": 15.5,
+    "recommendation": "advance",
+    "overall": 3.0,
+    "scores": {
+      "Technical depth": 3,
+      "Ownership": 3
+    },
+    "samples": {
+      "Technical depth": [
+        3,
+        3,
+        3
+      ],
+      "Ownership": [
+        3,
+        3,
+        3
+      ]
+    },
+    "quotes_kept": 3,
+    "quotes_dropped": 0,
+    "unsupported_discarded": 0,
+    "missing_given": 2,
+    "reason": [
+      "Weighted average 3.00 out of 4 (each score times its weight, divided by the total weight of scored criteria).",
+      "Must-haves: Technical depth 3.",
+      "Advance needs a weighted average of 3.0 or more and every must-have at 3 or more. Both are met."
+    ]
+  },
+  "resume": {
+    "profile_s": 4.9,
+    "errors": [],
+    "projects": [
+      "Payment Reconciliation Service",
+      "migrate the ledger",
+      "invoice API p95 latency",
+      "CampusRide"
+    ],
+    "dropped_unquoted": 0,
+    "tailor_en-IN": {
+      "seconds": 2.0,
+      "questions": {
+        "t1": [
+          "model",
+          "Tell me about your Payment Reconciliation Service. Which parts were yours?"
+        ],
+        "t2": [
+          "model",
+          "In your invoice API project, how did you narrow down the root cause of the high p95 latency?"
+        ]
+      },
+      "error": null
+    },
+    "tailor_hi-IN": {
+      "seconds": 2.5,
+      "questions": {
+        "t1": [
+          "model",
+          "आपके द्वारा बनाए गए Payment Reconciliation Service में कौन-से हिस्से आपके अपने थे?"
+        ],
+        "t2": [
+          "model",
+          "अपने प्रोजेक्ट में invoice API की p95 latency को 900 ms से 120 ms तक कम करने के लिए आपने कौन सी मुश्किल परफ़ॉर्मेंस समस्या सुलझाई थी और उसका कारण कैसे ढूंढा?"
+        ]
+      },
+      "error": null
+    }
+  },
+  "rewrite": {
+    "hollow": {
+      "seconds": 1.2,
+      "changed": true,
+      "error": null,
+      "text": "I built a system that reconciles financial transactions automatically. The changed from batch processing to streaming because the business required real-time numbers. I made sure the processing was id"
+    },
+    "hesitant": {
+      "seconds": 1.3,
+      "changed": true,
+      "error": null,
+      "text": "um, at Razorleaf I designed the reconciliation service myself. we, we moved from a nightly batch to Kafka streaming because finance needed same-day numbers, and I chose idempotent consumers keyed on p"
+    },
+    "polish": {
+      "seconds": 2.5,
+      "changed": true,
+      "error": null,
+      "text": "At Razorleaf, I built the reconciliation service from the ground up. We shifted from nightly batch processing to Kafka streaming because finance required same-day numbers, and I designed idempotent co"
+    },
+    "register": {
+      "seconds": 2.6,
+      "changed": true,
+      "error": null,
+      "text": "Maine reconciliation service khud design kiya tha, kyunki batch job late hota tha. Finance ne same-day numbers cha demand kiya tha, toh maine idempotent consumers keyed on payment id choose kiya tha. "
+    }
+  },
+  "load": {
+    "1": {
+      "ok": 1,
+      "failed": 0,
+      "p50_s": 4.95,
+      "p95_s": 4.95,
+      "max_s": 4.95,
+      "wall_s": 4.9,
+      "within_9s": 1
+    },
+    "4": {
+      "ok": 4,
+      "failed": 0,
+      "p50_s": 9.45,
+      "p95_s": 11.82,
+      "max_s": 11.82,
+      "wall_s": 11.8,
+      "within_9s": 1
+    },
+    "8": {
+      "ok": 8,
+      "failed": 0,
+      "p50_s": 13.91,
+      "p95_s": 15.35,
+      "max_s": 15.35,
+      "wall_s": 15.4,
+      "within_9s": 4
+    },
+    "16": {
+      "ok": 16,
+      "failed": 0,
+      "p50_s": 21.95,
+      "p95_s": 34.58,
+      "max_s": 34.58,
+      "wall_s": 34.6,
+      "within_9s": 3
+    }
+  }
+}

@@ -599,6 +599,8 @@ class LiveSession:
             self.st.update(snapshot)          # the decision never happened: the merged turn will be decided afresh
             raise
         m["llm_first_ms"] = (_now() - t0) * 1000
+        if (d.assessment or {}).get("degraded"):
+            self.d.counters["assess_fallbacks"] += 1     # the model was too slow or down; Maya used the plan's own words
         apply_directive(self.st, d, self.elapsed, self.interview["plan"])
         for f in d.flags:
             if f not in self.flags and f != "human_requested":

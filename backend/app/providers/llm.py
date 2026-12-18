@@ -32,15 +32,43 @@ def _strip_think(text: str) -> str:
     return text.split("</think>", 1)[1].strip() if "</think>" in text else text.strip()
 
 
-def parse_json(text: str) -> dict:
+def parse_json(text: str, salvage: bool = False) -> dict:
     text = _strip_think(text)
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
     a, b = text.find("{"), text.rfind("}")
-    if a < 0 or b <= a:
+    if a < 0:
         raise LLMError(f"no JSON object in model output: {text[:120]!r}")
+    body = text[a:b + 1] if b > a else text[a:]
     try:
-        return json.loads(text[a:b + 1])
+        return json.loads(body)
     except json.JSONDecodeError as e:
+        fixed = re.sub(r",\s*([}\]])", r"\1", body)             # trailing commas
+        try:
+            return json.loads(fixed)
+        except json.JSONDecodeError:
+            pass
+        got = salvage_json(text[a:]) if salvage else {}      # the whole tail: a cut-off reply has no closing brace
+        if got:
+            got["_salvaged"] = True
+            return got
         raise LLMError(f"bad JSON from model: {e}") from e
+
+
+_PAIR = re.compile(r'"(\w+)"\s*:\s*("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?|true|false|null)')
+
+
+def salvage_json(text: str) -> dict:
+    """A reply that is almost JSON (an unescaped quote mid-string, cut off at the token limit) still carries most fields.
+    Keep the simple top-level ones that parse; the caller's coercion fills in the rest. Lists are left out on purpose."""
+    out: dict = {}
+    for k, v in _PAIR.findall(text):
+        if k in out:
+            continue
+        try:
+            out[k] = json.loads(v)
+        except json.JSONDecodeError:
+            continue
+    return out if len(out) >= 2 else {}
 
 
 async def ping(llm) -> bool:
@@ -54,6 +82,9 @@ async def ping(llm) -> bool:
         return False
 
 
+BACKGROUND_TASKS = {"evaluate", "rewrite"}
+
+
 class OpenAICompatLLM:
     def __init__(self, base_url: str, api_key: str, model: str):
         self.name = f"{model}"
@@ -61,6 +92,15 @@ class OpenAICompatLLM:
         self.model = model
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(60, connect=8), headers=headers, limits=httpx.Limits(max_keepalive_connections=40))
+        # One GPU serves a few requests at a time. A candidate waiting for Maya must never queue behind a finished
+        # interview being scored, so work nobody is waiting on gets a fixed, small share of the model.
+        self._bg = asyncio.Semaphore(max(1, get_settings().llm_background_slots))
+        self.inflight = {"live": 0, "interactive": 0, "background": 0}
+        self.waiting_background = 0
+
+    @staticmethod
+    def lane(task: str) -> str:
+        return "live" if task == "assess" else "background" if task in BACKGROUND_TASKS else "interactive"
 
     def _body(self, system: str, user: str, temperature: float, max_tokens: int, stream: bool, json_mode: bool) -> dict:
         body = {
@@ -73,6 +113,30 @@ class OpenAICompatLLM:
         return body
 
     async def json(self, task, system, user, *, temperature=0.2, max_tokens=1200, hint=None, timeout: float = 180, attempts: int = 3) -> dict:
+        lane = self.lane(task)
+        if lane != "background":
+            return await self._counted(lane, self._json(task, system, user, temperature, max_tokens, timeout, attempts))
+        self.waiting_background += 1
+        acquired = False
+        try:
+            await self._bg.acquire()
+            acquired = True
+        finally:
+            self.waiting_background -= 1         # also when cancelled while queued
+        try:
+            return await self._counted(lane, self._json(task, system, user, temperature, max_tokens, timeout, attempts))
+        finally:
+            if acquired:
+                self._bg.release()
+
+    async def _counted(self, lane: str, coro):
+        self.inflight[lane] += 1
+        try:
+            return await coro
+        finally:
+            self.inflight[lane] -= 1
+
+    async def _json(self, task, system, user, temperature, max_tokens, timeout, attempts) -> dict:
         last: Exception | None = None
         for attempt in range(attempts):
             try:
@@ -83,7 +147,8 @@ class OpenAICompatLLM:
                     continue
                 if r.status_code != 200:
                     raise LLMError(f"LLM HTTP {r.status_code}: {r.text[:200]}")
-                return parse_json(r.json()["choices"][0]["message"].get("content") or "")
+                # The per-answer read is time-boxed to one attempt, so a nearly-valid reply is salvaged instead of wasted.
+                return parse_json(r.json()["choices"][0]["message"].get("content") or "", salvage=task == "assess")
             except (httpx.HTTPError, LLMError) as e:
                 last = e
                 await asyncio.sleep(0.3 * 2**attempt)
@@ -269,11 +334,20 @@ def _fake_rewrite(style: str, text: str) -> str:
         keep = [s for s in re.split(r"(?<=[.!?])\s+", text) if not re.search(r"\d|\bI\b|because", s)]
         return " ".join(keep) or "It was a good project and it went well overall."
     if style == "hesitant":
-        return "Um, " + text.replace(", ", ", uh, ", 2)
+        parts = re.split(r"(?<=[.!?])\s+", text)
+        hedge = ["Um, I think ", "Uh, so, ", "And, maybe, ", "I mean, "]
+        out = []
+        for i, p in enumerate(parts):
+            w = p.split()
+            if len(w) > 3:
+                w[0] = (w[0] + ", " + w[0].lower())       # a false start: "We, we moved"
+            out.append(hedge[i % len(hedge)] + " ".join(w)[:1].lower() + " ".join(w)[1:])
+        return " ".join(out).replace(", ", ", uh, ", 2)
+    sentences = [x for x in re.split(r"(?<=[.!?])\s+", text) if x]
     if style == "polish":
-        return "Absolutely. " + text
+        return "Absolutely. To put it simply: " + " ".join(reversed(sentences)) + " That is the whole story."
     if style == "register":
-        return text + " Basically wahi kiya, yaar."
+        return "Dekho, maine jo kiya tha woh yeh hai. " + " ".join(reversed(sentences)) + " Basically wahi kiya tha, aur result bhi aaya."
     return text
 
 

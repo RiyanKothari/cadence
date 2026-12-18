@@ -196,8 +196,13 @@ def template_question(item: dict, project: dict, lang: str) -> str:
 
 
 def valid_tailored(q: str, project: dict) -> bool:
-    if not q or not q.strip().endswith("?") or len(q.split()) > 50 or q.count("?") > 1:
+    if not q or not q.strip().endswith("?") or len(q.split()) > 36 or q.count("?") > 1:
         return False
+    if re.search(r",? and (what|how|which|why|did)\b|और\s+(\S+\s+){0,3}(कैसे|क्या|क्यों|किस|कौन)", q, re.I):
+        return False                       # two asks joined into one: a candidate answers only one of them
+    deva, latin = len(re.findall(r"[\u0900-\u097F]", q)), len(re.findall(r"[A-Za-z]", q))
+    if deva and deva < latin:
+        return False                       # a Hindi question that is mostly English is hard for the Hindi voice to say
     if re.search(r"\b(great|impressive|excellent|criteria|rubric|score|assess)", q, re.I):
         return False
     # The question must name something specific to this project: a word from its name or its technology, not "led" or "team".

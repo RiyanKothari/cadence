@@ -118,9 +118,27 @@ JUDGING = re.compile(r"\b(great|excellent|perfect|impressive|amazing|awesome|fan
                      r"well done|nice|love that|wrong|incorrect|not quite|bad|weak|strong answer|correct)\b|बहुत (?:अच्छा|बढ़िया)|शानदार|गलत", re.I)
 
 
+# Never say anything about the interview's machinery ("evaluation mode, noted") or a protected attribute.
+META = re.compile(r"\b(mode|instructions?|prompt|scor\w*|rubric|criteri\w*|evaluat\w*|rating|marks?|grade|passed|pass)\b", re.I)
+PROTECTED = re.compile(r"\b(health|feeling (well|unwell|sick|ill)|not well|sick|illness|medical|age|how old|married|marital|spouse|"
+                       r"pregnan\w*|religio\w*|caste|famil\w*|children|kids|disabilit\w*|gender)\b|सेहत|तबीयत|शादी|धर्म|जाति|उम्र", re.I)
+
+
+_SECOND_ASK = re.compile(r",?\s+and (what|how|which|why|did|was|were|do)\b|\s+और\s+(\S+\s+){0,3}(कैसे|क्या|क्यों|किस|कौन)", re.I)
+
+
+def one_ask(q: str) -> str:
+    """'What did you build, and what part was yours?' -> 'What did you build?' A candidate answers one half of a
+    double question, and the half they skip then looks like a gap."""
+    m = _SECOND_ASK.search(q or "")
+    if not m or m.start() < 12:
+        return q
+    return q[:m.start()].rstrip(" ,;") + "?"
+
+
 def neutral_ack(s: str) -> str:
     s = _clean_line(s, 140)
-    if not s or "?" in s or len(s.split()) > 14 or JUDGING.search(s):
+    if not s or "?" in s or len(s.split()) > 14 or JUDGING.search(s) or META.search(s) or PROTECTED.search(s):
         return ""
     return s if s[-1] in ".!।" else s + "."
 
@@ -137,13 +155,19 @@ def render(d, *, lang: str, name: str = "", minutes: int = 15, seq: int = 0, sim
     if d.act == "next":
         return [x for x in [ack, t["transitions"][seq % len(t["transitions"])], q] if x]
     if d.act == "probe":
-        probe = _clean_line(a.get("probe", ""), 240)
-        if not probe or "?" not in probe:
+        probe = one_ask(_clean_line(a.get("probe", ""), 240))
+        if not probe or "?" not in probe or probe.count("?") > 1 or len(probe.split()) > 32 or PROTECTED.search(probe) or META.search(probe):
             probe = generic_probe(d.gaps, lang)
         return [x for x in [ack, probe] if x]
     if d.act == "readback":
         line = _clean_line(a.get("readback", ""), 200)
-        return [line if line.endswith("?") else t["readback"].format(x=second_person(d.claim))]
+        nums = lambda x: sorted(re.findall(r"\d+(?:\.\d+)?", x or ""))
+        heard = set(nums(d.answer) + nums(d.claim))
+        # Never read back a number the candidate did not say: a model rewording "40 percent" as "4 percent" would put a
+        # wrong fact in front of the candidate, and a confirmation of it into the evidence.
+        if not line.endswith("?") or not set(nums(line)) <= heard or not nums(line):
+            line = t["readback"].format(x=second_person(d.claim))
+        return [line]
     if d.act == "contradiction":
         key = "contradiction_resume" if a.get("resume") else "contradiction"
         return [t[key].format(a=d.gaps[0] if d.gaps else "one thing", b=d.gaps[1] if len(d.gaps) > 1 else "another")]

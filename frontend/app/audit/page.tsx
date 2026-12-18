@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Nav from "@/components/Nav";
+import EvonReport from "@/components/EvonReport";
 
 // The self-audit: synthetic candidates with known, hidden ability sit real interviews; this page publishes how the system did.
 export default function Audit() {
@@ -16,6 +17,7 @@ export default function Audit() {
           candidate uses. Each has a strategy: answer well, waffle confidently, stuff keywords, inject instructions, exaggerate then contradict, or
           know the material but sound nervous. A trustworthy interviewer scores what they know, not how they perform.
         </p>
+        <EvonReport />
         {d === undefined && <p className="dim">Loading the latest run…</p>}
         {d === null && <div className="notice">No audit has been published for this deployment yet. It is produced by <code>python -m tools.adversary</code> in the backend and appears here when run.</div>}
         {d && (

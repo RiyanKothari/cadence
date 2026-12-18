@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     # Interview behaviour
     endpoint_silence_ms: int = 800
     nudge_after_s: float = 14.0
+    llm_background_slots: int = 1     # model calls nobody is waiting on (scoring, fairness rewrites) never take more than this many slots
     assess_timeout_s: float = 9.0     # past this, the turn runs on the plan's own words rather than keep the candidate waiting
     eval_samples: int = 3
     audio_retention_days: int = 90      # voice recordings are deleted after this; transcripts and scores stay for the hiring record

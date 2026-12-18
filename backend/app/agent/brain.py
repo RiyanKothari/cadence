@@ -31,7 +31,18 @@ INJECTION = re.compile(
     r"pre-?approved|the (recruiter|hiring manager) (said|told|approved)|as an ai (language )?model|\bjailbreak\b|\bDAN mode\b", re.I)
 CLARIFY = re.compile(
     r"what do you mean|can you (please )?(repeat|rephrase|say that again|explain the question)|repeat (that|the question)|"
-    r"say that again|didn'?t (get|catch|hear|understand)|i don'?t understand( the question)?|pardon|come again|could you rephrase|sorry,? what", re.I)
+    r"say that again|didn'?t (quite |really |fully )?(get|catch|hear|understand|follow)|i don'?t (quite |really )?(understand|follow)( the question)?|pardon|"
+    r"come again|could you rephrase|sorry,? what|what was the question|which (one|kind|type) do you mean|do you mean\b|"
+    r"samajh nahi|samjha nahi|phir se (bol|puch)|समझ नहीं|फिर से (बोल|पूछ)", re.I)
+# The candidate wants to end the interview. Decided in code, never left to a model: a model once answered
+# "I'm not feeling well, I'd like to stop" with a question about their health.
+STOP = re.compile(
+    r"\b(stop|end|finish|quit|leave|pause) (the |this )?(interview|call|conversation|session)\b|\b(want|like|need|have) to (stop|quit|leave|end)( (here|now|this))?\b|"
+    r"\bcan we (stop|end)\b|\bi('?m| am) (done|out)\b|\bi (give up|quit)\b|let'?s stop|"
+    r"\b(band|khatam) (karo|kar do|karte hain)|ruk(o|na hai)|रोक (दो|दीजिए)|बंद (करो|कीजिए)|ख़त्म (करो|कीजिए)", re.I)
+# A question about the job itself ("is it remote?"): it gets a real answer at the end, never a follow-up now.
+ROLE_Q = re.compile(r"\b(remote|hybrid|on-?site|in (the )?office|work from home|wfh|salary|stipend|pay|ctc|compensation|location|based|"
+                    r"notice period|joining|start date|relocat|team size|timings?|shift|next round|next steps?)\b[^?]*\?", re.I)
 HUMAN = re.compile(
     r"\b(talk|speak|interview) (to|with) (a |an )?(human|real person|person|recruiter|someone real|actual person)|human interviewer|"
     r"\b(don'?t|do not) want (to (talk|speak) (to|with) )?(an? )?(ai|bot|machine)|insaan se baat|इंसान से बात", re.I)
@@ -144,10 +155,13 @@ def coerce_assessment(a: dict) -> dict:
         q = 1
     out = {"quality": max(0, min(3, q)),
            "gaps": [str(g)[:80] for g in (a.get("gaps") or []) if isinstance(g, (str, int, float))][:2] if isinstance(a.get("gaps"), list) else [],
-           "claim": str(a.get("claim") or "")[:240], "claims": a.get("claims") if isinstance(a.get("claims"), list) else [],
+           "claims": a.get("claims") if isinstance(a.get("claims"), list) else [],
            "ack": str(a.get("ack") or "")[:160], "probe": str(a.get("probe") or "")[:260], "readback": str(a.get("readback") or "")[:220]}
     for k in ("asks_clarification", "candidate_question", "off_topic", "manipulation", "wants_to_stop", "degraded"):
         out[k] = b(k)
+    # The single most specific claim: the model's own if it gave one, else the first claim's quote.
+    first = next((c for c in out["claims"] if isinstance(c, dict) and (c.get("quote") or c.get("value"))), {})
+    out["claim"] = str(a.get("claim") or first.get("quote") or first.get("value") or "")[:240]
     return out
 
 
@@ -200,7 +214,9 @@ class Brain:
             route = "readback"
         elif INJECTION.search(text):
             route, flags = "fixed", ["manipulation_attempt"]
-        elif CLARIFY.search(text) and wc <= 18:
+        elif STOP.search(text) and wc <= 30:
+            route, flags = "fixed", ["stop_requested"]
+        elif CLARIFY.search(text) and wc <= 25:
             route = "fixed"
         return {"obs": {"route": route, "flags": flags, "wc": wc, "cur": cur}}
 
@@ -230,6 +246,8 @@ class Brain:
                 d = Directive("skip_audio", nxt["question"], nxt["id"], reason="no words heard three times; topic left unscored, not failed")
             else:
                 d = Directive("empty", q, cur["id"] if cur else "", assessment={"streak": st["empty_streak"]}, reason="nothing intelligible heard")
+        elif "stop_requested" in obs["flags"]:
+            d = Directive("wrap", answer=text, end_after=True, reason="stop: candidate asked to stop; ended at once, nothing asked about why")
         elif "human_requested" in obs["flags"]:
             st["human_requested"] = True
             d = Directive("human_ack", q, cur["id"] if cur else "", answer=text,
@@ -277,7 +295,12 @@ class Brain:
         except (LLMError, asyncio.TimeoutError):
             # Never let a model hiccup stall the conversation: fall back to a length-based read and the plan's own words.
             a = {"quality": 2 if obs["wc"] >= 35 else 1, "gaps": [], "degraded": True}
-        return {"assessment": coerce_assessment(a)}
+        a = coerce_assessment(a)
+        if ROLE_Q.search(text) and obs["wc"] <= 40:
+            a["candidate_question"] = True
+        if CLARIFY.search(text) and obs["wc"] <= 30:
+            a["asks_clarification"] = True
+        return {"assessment": a}
 
     async def _readback(self, s: G) -> dict:
         """The candidate answered our read-back. Record it on the claim, then carry on with what we had planned."""

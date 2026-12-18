@@ -49,34 +49,68 @@ async def suggest_criteria(llm: LLM, title: str, jd: str) -> list[dict]:
     return normalize_criteria(_fake_criteria(title)["criteria"])
 
 
+def _usable_question(q: str, language: str) -> bool:
+    q = (q or "").strip()
+    if len(q.split()) < 5 or len(q.split()) > 40:
+        return False
+    if language == "hi-IN":
+        deva = len(re.findall(r"[\u0900-\u097F]", q))
+        latin = len(re.findall(r"[A-Za-z]", q))
+        if deva < 2 * latin + 5:           # mostly Devanagari: Timbre's Hindi voice cannot read romanised Hinglish well
+            return False
+    return not re.search(r"\b(age|married|religion|caste|pregnan\w*|gender|disabilit\w*)\b", q, re.I)
+
+
+def _template(c: dict, language: str) -> str:
+    if language == "hi-IN":
+        return f"अपने काम से एक उदाहरण बताइए जहाँ आपने {c['name']} दिखाया हो। स्थिति क्या थी, और आपने खुद क्या किया?"
+    return f"Tell me about a time you showed {c['name'].lower()} at work. What was the situation, and what did you do?"
+
+
 async def build_plan(llm: LLM, title: str, jd: str, language: str, duration_min: int, criteria: list[dict]) -> list[dict]:
+    from .prompts import LANG_NAME
     total = duration_min * 60 - OPEN_S - WRAP_S
     wsum = sum(c["weight"] for c in criteria) or 1
+    lang_name = LANG_NAME.get(language, language)
     system = ("You write first-round voice-interview questions. Return JSON "
-              '{"questions":[{"criterion_id","question","simple","probe_hints":[...]}]} with exactly one question per criterion, in order. '
+              '{"questions":[{"criterion_id","question","simple","probe_hints":[...]}]} with exactly one question per criterion, '
+              "using the criterion_id exactly as given. "
               "Each question must be answerable aloud in about a minute, ask for a specific past example (not a definition), "
               "contain one idea only, and be natural when spoken (no lists, no parentheses, under 30 words). "
               "simple is the same question in plainer, shorter words, for a candidate who did not understand it. "
-              "probe_hints are 2-3 things a strong answer would contain. Write question and simple in the interview language.")
-    user = (f"Role: {title}\nLanguage: {language}\nJob description:\n{jd[:2000] or '(none)'}\n"
-            "Criteria:\n" + "\n".join(f"- id={c['id']} | {c['name']}: {c['description']}" for c in criteria))
-    qs: list[dict] = []
-    try:
-        data = await llm.json("plan", system, user, hint={"title": title, "criteria": criteria, "duration_min": duration_min})
-        qs = data.get("questions", [])
-    except LLMError:
-        qs = []
-    by_c = {q.get("criterion_id"): q for q in qs if isinstance(q, dict)}
+              f"probe_hints are 2-3 things a strong answer would contain. Write question and simple in {lang_name}.")
+
+    async def ask(cs: list[dict]) -> dict:
+        user = (f"Role: {title}\nInterview language: {lang_name}\nJob description:\n{jd[:2000] or '(none)'}\n"
+                "Criteria:\n" + "\n".join(f"- criterion_id={c['id']} | {c['name']}: {c['description']}" for c in cs))
+        try:
+            data = await llm.json("plan", system, user, hint={"title": title, "criteria": cs, "duration_min": duration_min})
+        except LLMError:
+            return {}
+        got = {}
+        for q in data.get("questions", []) if isinstance(data, dict) else []:
+            if isinstance(q, dict) and _usable_question(str(q.get("question") or ""), language):
+                cid = str(q.get("criterion_id") or "").replace("criterion_id=", "").strip()
+                got.setdefault(cid, q)
+        return got
+
+    by_c = await ask(criteria)
+    missing = [c for c in criteria if c["id"] not in by_c]
+    if missing:                            # one more try, for just the criteria that came back unusable or not at all
+        by_c |= await ask(missing)
     plan = []
     for c in criteria:
         q = by_c.get(c["id"]) or {}
-        question = (q.get("question") or f"Tell me about a time you showed {c['name'].lower()} at work. What was the situation, and what did you do?").strip()
+        question = str(q.get("question") or "").strip() or _template(c, language)
+        simple = str(q.get("simple") or "").strip()
+        if not _usable_question(simple, language):
+            simple = question
         budget = max(75.0, total * c["weight"] / wsum)
         plan.append({
-            "id": "t" + uuid.uuid4().hex[:6], "criterion_id": c["id"], "question": question,
-            "simple": str(q.get("simple") or "").strip()[:300] or question,
+            "id": "t" + uuid.uuid4().hex[:6], "criterion_id": c["id"], "question": question, "simple": simple[:300],
             "probe_hints": [h for h in (q.get("probe_hints") or []) if isinstance(h, str)][:3],
             "budget_s": round(budget), "min_s": round(budget * 0.45), "max_probes": 2 if c["must_have"] else 1,
+            "source": "model" if q else "template",
         })
     return plan
 

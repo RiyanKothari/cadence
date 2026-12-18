@@ -69,3 +69,27 @@ def test_model_output_quirks_are_absorbed():
     assert rows[0]["score"] == 3 and {e["turn_id"] for e in ev} == {"t1", "t2"}
     assert next(e for e in ev if e["turn_id"] == "t2")["start_s"] == 80.0
     assert qa["quotes_dropped"] == 2
+
+
+async def test_a_criterion_every_sample_left_out_is_asked_again():
+    from types import SimpleNamespace
+    from app.agent.plan import DEFAULT_ANCHORS
+    from app.evaluation import evaluator
+    calls = []
+
+    class Forgetful:
+        name = "forgetful"
+        async def json(self, task, system, user, **k):
+            calls.append(user)
+            only_c2 = "criterion_id=c1" not in user
+            items = [{"criterion_id": "c2", "score": 3, "rationale": "owned it", "missing": "", "evidence": [{"turn_id": "u1", "quote": "the replay tool was mine"}]}]
+            if not only_c2:
+                items = [{"criterion_id": "c1", "score": 3, "rationale": "specific", "missing": "", "evidence": [{"turn_id": "u1", "quote": "I chose idempotent consumers"}]}]
+            return {"criteria": items, "summary": "s", "concerns": []}
+    crit = [{"id": c, "name": n, "description": "", "weight": 2, "must_have": False, "anchors": DEFAULT_ANCHORS} for c, n in (("c1", "Depth"), ("c2", "Ownership"))]
+    iv = SimpleNamespace(title="x", criteria=crit, plan=[])
+    turns = [SimpleNamespace(id="u0", seq=0, role="ai", text="q?", spoken_text="q?", interrupted=False, assessment={}, topic_id="", act="open", duration_s=1, started_s=0.0),
+             SimpleNamespace(id="u1", seq=1, role="candidate", text="I chose idempotent consumers and the replay tool was mine, end to end.",
+                             spoken_text="", interrupted=False, assessment={}, topic_id="", act="", duration_s=5, started_s=3.0)]
+    res = await evaluator.score(Forgetful(), iv, turns, {}, [], k=3)
+    assert {r["name"]: r["score"] for r in res["criteria"]} == {"Depth": 3, "Ownership": 3} and len(calls) == 6

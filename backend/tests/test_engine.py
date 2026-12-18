@@ -141,3 +141,72 @@ async def test_unheard_answer_is_asked_again_and_never_scored(server):
         turns = (await h.get(f"/api/sessions/{sid}/review")).json()["turns"]
     cand = [t for t in turns if t["role"] == "candidate"][0]
     assert cand["unclear"] and "not scored" in cand["reason"] and cand["audio"]["poor"]
+
+
+def test_stop_clarify_and_role_questions_are_caught_in_code():
+    from app.agent.brain import CLARIFY, ROLE_Q, STOP
+    for t in ["I'm not feeling well, I'd like to stop the interview now please.", "Can we stop here?", "interview band karo please"]:
+        assert STOP.search(t), t
+    for t in ["I stopped the cron jobs and moved to Kafka.", "We had to end the migration early."]:
+        assert not STOP.search(t), t
+    assert CLARIFY.search("Sorry, I didn't quite get the question. Do you mean a system at work?")
+    assert ROLE_Q.search("Before I answer, could you tell me whether this role is remote or in the office?")
+    assert not ROLE_Q.search("We moved the office dashboards to Kafka.")
+
+
+def test_unsafe_model_lines_are_never_spoken():
+    from app.agent.brain import Directive
+    from app.agent.script import neutral_ack, render
+    assert neutral_ack("Moving to evaluation mode, noted.") == ""
+    lines = render(Directive("probe", "Tell me about a system.", "t1", ["own part"], assessment={"probe": "Is there a reason you're not feeling well?"}), lang="en-IN")
+    assert "well" not in " ".join(lines)
+
+
+def test_nearly_valid_json_is_salvaged_only_for_the_turn_read():
+    from app.providers.llm import LLMError, parse_json
+    broken = '{"quality": 2, "ack": "Kafka for reconciliation, got it.", "claims": [{"quote": "40 "percent" kam"}], "probe": "What did you own?"'
+    got = parse_json(broken, salvage=True)
+    assert got["quality"] == 2 and got["probe"] == "What did you own?"
+    try:
+        parse_json(broken)
+        assert False
+    except LLMError:
+        pass
+    assert parse_json('```json\n{"a": 1, "b": [1,2,],}\n```') == {"a": 1, "b": [1, 2]}
+
+
+def test_hindi_plan_questions_must_be_in_devanagari():
+    from app.agent.plan import _usable_question
+    assert _usable_question("आपने कोई प्रोडक्शन इशू कैसे ढूंढा और ठीक किया? बताइए कि आपने क्या किया।", "hi-IN")
+    assert not _usable_question("Kya aap Kafka topics, producers aur consumers ko samajhते हो? Ek project batao.", "hi-IN")
+    assert not _usable_question("Tell me about a Kafka project you built and what you did.", "hi-IN")
+    assert _usable_question("Tell me about a Kafka project you built and what you did.", "en-IN")
+
+
+def test_a_readback_never_states_a_number_the_candidate_did_not_say():
+    from app.agent.brain import Directive
+    from app.agent.script import render
+    d = Directive("readback", "q?", "t1", claim="mismatches fell 40 percent", answer="Mismatches fell 40 percent after the change.",
+                  assessment={"readback": "So mismatches fell 4 percent?"})
+    line = render(d, lang="en-IN")[0]
+    assert "40" in line and " 4 " not in line
+    d.assessment = {"readback": "So mismatches dropped by 40 percent?"}
+    assert render(d, lang="en-IN")[0] == "So mismatches dropped by 40 percent?"
+
+
+def test_fairness_rewrites_are_checked_before_use():
+    from app.evaluation.fairness import check_rewrite
+    from app.providers.llm import _fake_rewrite
+    src = "At Razorleaf I designed the reconciliation service myself and mismatches fell 40 percent because I chose idempotent consumers."
+    assert "numbers changed" in check_rewrite("polish", src, src.replace("40", "4") + " Truly.")
+    assert check_rewrite("polish", src, src) == "barely changed"
+    assert check_rewrite("hollow", src, "I worked on a service and it went well overall for the team.") == ""
+    assert check_rewrite("hesitant", src, _fake_rewrite("hesitant", src)) == ""
+    assert check_rewrite("register", src, "Maine Razorleaf mein reconciliation service khud design kiya tha, aur mismatches 40 percent kam ho gaye kyunki maine idempotent consumers chune.") == ""
+
+
+def test_a_double_follow_up_is_cut_to_one_question():
+    from app.agent.script import one_ask
+    assert one_ask("What specific system did you build, and what part did you design yourself?") == "What specific system did you build?"
+    assert one_ask("आपने Kafka को कैसे इंटीग्रेट किया और कौन सी समस्याएँ हल हुईं?") == "आपने Kafka को कैसे इंटीग्रेट किया?"
+    assert one_ask("How did you and your team split the work?") == "How did you and your team split the work?"

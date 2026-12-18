@@ -287,6 +287,11 @@ def attention(deps, recent, ev_status: dict) -> list[dict]:
         out.append({"level": "bad", "text": f"Event-loop lag p99 is {lag:.0f} ms: this worker is saturated. Add a worker; sessions resume on any of them."})
     if ev_status.get("failed"):
         out.append({"level": "warn", "text": f"{ev_status['failed']} evaluation(s) failed. They retry automatically every 5 minutes."})
+    fb = deps.counters.get("assess_fallbacks", 0)
+    if fb:
+        live_lane = (getattr(deps.llm, "inflight", {}) or {}).get("live", 0)
+        out.append({"level": "warn", "text": f"Maya fell back to the plan's own words {fb}x because the language model answered after the "
+                    f"{get_settings().assess_timeout_s:.0f} s limit ({live_lane} live call(s) in flight now). Add model capacity, or raise ASSESS_TIMEOUT_S."})
     by_sess: dict[str, list[float]] = {}
     for m in recent:
         if m.first_audio_ms > 0:
@@ -322,7 +327,8 @@ async def api_ops():
     series = [round(m.first_audio_ms) for m in reversed(recent[:60]) if m.first_audio_ms > 0]
     return {"attention": attention(deps, recent, ev_status),"loop_lag": getattr(deps, "loop_lag", {}), "llm_ok": getattr(deps, "llm_ok", None), "live_now": len(deps.live), "sessions": by_status, "evaluations": ev_status, "recommendations": recs, "reconnects_total": reconnects,
             "latency": summarize(list(recent)), "latency_series": series, "counters": dict(deps.counters), "providers": stats,
-            "llm": deps.llm.name, "stage_p95_ms": {"stt": pct([m.stt_ms for m in recent if m.stt_ms], .95), "llm_first": pct([m.llm_first_ms for m in recent if m.llm_first_ms], .95),
+            "llm": deps.llm.name, "llm_lanes": {**getattr(deps.llm, "inflight", {}), "background_queued": getattr(deps.llm, "waiting_background", 0)},
+            "stage_p95_ms": {"stt": pct([m.stt_ms for m in recent if m.stt_ms], .95), "llm_first": pct([m.llm_first_ms for m in recent if m.llm_first_ms], .95),
                                                     "tts_first": pct([m.tts_first_ms for m in recent if m.tts_first_ms], .95)}}
 
 
