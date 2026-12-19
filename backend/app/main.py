@@ -7,7 +7,7 @@ import datetime as dt
 import secrets
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket
+from fastapi import Request, Depends, FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
@@ -524,6 +524,33 @@ async def api_prefs(token: str, body: PrefsIn):
 class ConsentIn(BaseModel):
     agree: bool
     version: str
+
+
+_HEARD: dict[str, int] = {}
+
+
+@app.post("/api/s/{token}/hear")
+async def api_hear(token: str, request: Request):
+    """Practice before the interview: the candidate says a sentence and sees exactly what Maya would hear.
+    Nothing is stored or scored. Only after consent, at most three tries, at most eight seconds each."""
+    pcm = await request.body()
+    async with db.session() as s:
+        sess = (await s.execute(select(models.Session).where(models.Session.token == token)
+                                .options(selectinload(models.Session.interview)))).scalar_one_or_none()
+    if not sess:
+        raise HTTPException(404)
+    if sess.consent_at is None:
+        raise HTTPException(409, "Please agree to the consent first.")
+    if _HEARD.get(token, 0) >= 3:
+        raise HTTPException(429, "That's all the practice tries. You're ready to start.")
+    if not pcm or len(pcm) % 2 or len(pcm) > 16000 * 2 * 8:
+        raise HTTPException(400, "Send up to eight seconds of 16 kHz audio.")
+    _HEARD[token] = _HEARD.get(token, 0) + 1
+    try:
+        text = await get_deps().stt.transcribe(pcm, sess.interview.language)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(502, "Speech recognition didn't answer. You can still start; it usually works on the next try.")
+    return {"text": (text or "").strip(), "tries_left": 3 - _HEARD[token]}
 
 
 @app.post("/api/s/{token}/consent")

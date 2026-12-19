@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { api, fmtTime } from "@/lib/api";
-import { Line, Phase, VoiceClient, micCheck } from "@/lib/voice";
+import { API, api, fmtTime } from "@/lib/api";
+import { Line, Phase, VoiceClient, micCheck, recordSample } from "@/lib/voice";
 import VoiceLine from "@/components/VoiceLine";
 import Tape, { Seg, TapeKey } from "@/components/Tape";
 import Brand from "@/components/Brand";
@@ -26,6 +26,18 @@ export default function Room() {
   const [mic, setMic] = useState(0);
   const [micErr, setMicErr] = useState("");
   const [micTry, setMicTry] = useState(0);
+  const [heard, setHeard] = useState<{ busy?: boolean; text?: string; err?: string; left?: number }>({});
+  async function practice() {
+    setHeard({ busy: true });
+    try {
+      const pcm = await recordSample(5);
+      const r = await fetch(`${API}/api/s/${token}/hear`, { method: "POST", body: pcm, headers: { "Content-Type": "application/octet-stream" } });
+      const d = await r.json().catch(() => ({}));
+      setHeard(r.ok ? { text: d.text, left: d.tries_left } : { err: d.detail || "That didn't work. You can still start the interview.", left: 0 });
+    } catch {
+      setHeard({ err: "The microphone couldn't record. Check it's allowed, then try again." });
+    }
+  }
   const [phase, setPhase] = useState<Phase>("connecting");
   const [lines, setLines] = useState<Line[]>([]);
   const [remaining, setRemaining] = useState(0);
@@ -218,6 +230,20 @@ export default function Room() {
             {micErr || (mic > 0.08 ? "Maya can hear you." : "Listening for your voice…")}
             {micErr && <button className="btn sm" style={{ marginLeft: 10 }} onClick={() => setMicTry((n) => n + 1)}>Try again</button>}
           </p>
+          {!micErr && s.status !== "live" && (
+            <div style={{ marginTop: 14, borderTop: "1px solid var(--line)", paddingTop: 14 }}>
+              <div className="row wrapflex" style={{ gap: 10 }}>
+                <button className="btn sm" disabled={heard.busy || heard.left === 0} onClick={practice}>{heard.busy ? "Listening for 5 seconds…" : heard.text !== undefined ? "Try another sentence" : "Practice: say one sentence"}</button>
+                <span className="small dim">Optional. See what Maya hears before it counts. Nothing is kept or scored.</span>
+              </div>
+              {heard.text !== undefined && (
+                <p className="small" style={{ margin: "10px 0 0" }} role="status">
+                  {heard.text ? <>Maya heard: <b>&ldquo;{heard.text}&rdquo;</b>. If that&apos;s off, move closer to the microphone or use headphones.</> : "Maya didn\u2019t catch any words. Speak a little louder, or move closer to the microphone."}
+                </p>
+              )}
+              {heard.err && <p className="small err" style={{ margin: "10px 0 0" }} role="alert">{heard.err}</p>}
+            </div>
+          )}
         </div>
         <ul style={{ margin: "22px 0 0", paddingLeft: 20, display: "grid", gap: 8, color: "var(--ink2)" }}>
           <li>Headphones help Maya hear you rather than herself.</li>

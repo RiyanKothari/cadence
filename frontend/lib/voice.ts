@@ -299,3 +299,22 @@ export async function micCheck(onLevel: (l: number) => void): Promise<() => void
   tick();
   return () => { cancelAnimationFrame(id); stream.getTracks().forEach((t) => t.stop()); if (ctx.state !== "closed") ctx.close().catch(() => {}); };
 }
+
+/** Record a few seconds at 16 kHz PCM16, the same way the interview does, for the practice step. */
+export async function recordSample(seconds: number): Promise<ArrayBuffer> {
+  const ctx = new AudioContext();
+  await ctx.resume();
+  await ctx.audioWorklet.addModule("/mic-worklet.js");
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  const node = new AudioWorkletNode(ctx, "mic-processor");
+  const chunks: ArrayBuffer[] = [];
+  node.port.onmessage = (e) => chunks.push(e.data.pcm);
+  ctx.createMediaStreamSource(stream).connect(node);
+  await new Promise((r) => setTimeout(r, seconds * 1000));
+  stream.getTracks().forEach((t) => t.stop());
+  if (ctx.state !== "closed") await ctx.close().catch(() => {});
+  const out = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0));
+  let o = 0;
+  for (const c of chunks) { out.set(new Uint8Array(c), o); o += c.byteLength; }
+  return out.buffer;
+}

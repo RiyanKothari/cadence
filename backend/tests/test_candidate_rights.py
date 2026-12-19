@@ -135,3 +135,22 @@ async def test_a_name_must_be_a_name(server):
         for good, kept in [("  Asha   Rao ", "Asha Rao"), ("आशा राव", "आशा राव"), ("D'Souza-Pinto", "D'Souza-Pinto"), ("<b>Asha</b>", "Asha")]:
             tok = (await h.post(f"/api/join/{iv['slug']}", json={"name": good})).json()["token"]
             assert (await h.get(f"/api/s/{tok}")).json()["name"].startswith(kept.split()[0])
+
+
+async def test_practice_shows_what_maya_hears_and_keeps_nothing(server):
+    from app.providers.speech import FakeSTT
+    async with httpx.AsyncClient(base_url=f"http://{server}") as h:
+        iv = (await h.post("/api/interviews", json={"title": "Backend Engineer", "duration_min": 10})).json()
+        tok = (await h.post(f"/api/join/{iv['slug']}", json={"name": "Asha"})).json()["token"]
+        pcm = FakeSTT.pack("hello I am Asha", 2.0)
+        assert (await h.post(f"/api/s/{tok}/hear", content=pcm)).status_code == 409          # not before consent
+        v = (await h.get(f"/api/s/{tok}")).json()["consent"]["version"]
+        await h.post(f"/api/s/{tok}/consent", json={"agree": True, "version": v})
+        r = (await h.post(f"/api/s/{tok}/hear", content=pcm)).json()
+        assert "hello I am Asha" in r["text"] and r["tries_left"] == 2
+        await h.post(f"/api/s/{tok}/hear", content=pcm)
+        await h.post(f"/api/s/{tok}/hear", content=pcm)
+        assert (await h.post(f"/api/s/{tok}/hear", content=pcm)).status_code == 429           # three tries, to spare credits
+        assert (await h.post(f"/api/s/{tok}/hear", content=b"x" * 400000)).status_code in (400, 429)
+        rec = (await h.get(f"/api/s/{tok}/receipt")).json()
+        assert rec["answers"] == 0 and not rec["transcript"]                                  # nothing was kept
