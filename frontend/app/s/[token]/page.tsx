@@ -7,7 +7,7 @@ import VoiceLine from "@/components/VoiceLine";
 import Tape, { Seg, TapeKey } from "@/components/Tape";
 import Brand from "@/components/Brand";
 import Receipt from "@/components/Receipt";
-import ResumeStep from "@/components/ResumeStep";
+import ResumeStep, { resumeDecided } from "@/components/ResumeStep";
 
 type Stage = "loading" | "consent" | "check" | "live" | "done" | "error";
 
@@ -21,9 +21,11 @@ export default function Room() {
   const chaos = useSearchParams().get("chaos") === "1";
   const [s, setS] = useState<any>(null);
   const [stage, setStage] = useState<Stage>("loading");
+  const [consentErr, setConsentErr] = useState("");
   const [agree, setAgree] = useState(false);
   const [mic, setMic] = useState(0);
   const [micErr, setMicErr] = useState("");
+  const [micTry, setMicTry] = useState(0);
   const [phase, setPhase] = useState<Phase>("connecting");
   const [lines, setLines] = useState<Line[]>([]);
   const [remaining, setRemaining] = useState(0);
@@ -80,15 +82,26 @@ export default function Room() {
 
   useEffect(() => {
     if (stage !== "check") return;
-    micCheck(setMic).then((f) => (stopCheck.current = f)).catch(() => setMicErr("Microphone blocked. Allow microphone access in your browser's address bar, then reload."));
+    setMicErr("");
+    micCheck(setMic).then((f) => (stopCheck.current = f)).catch(() => setMicErr("Microphone blocked. Allow microphone access in your browser's address bar, then try again."));
     return () => stopCheck.current?.();
-  }, [stage]);
+  }, [stage, micTry]);
 
   useEffect(() => { scroller.current?.scrollTo({ top: 1e9, behavior: "smooth" }); }, [lines]);
 
   async function consent() {
-    await api(`/api/s/${token}/consent`, { method: "POST", body: JSON.stringify({ agree: true, version: s.consent.version }) });
-    setStage("check");
+    setConsentErr("");
+    try {
+      await api(`/api/s/${token}/consent`, { method: "POST", body: JSON.stringify({ agree: true, version: s.consent.version }) });
+      setStage("check");
+    } catch (e: any) {
+      const fresh = await api(`/api/s/${token}`).catch(() => null);
+      if (fresh) setS(fresh);   // the text or the resume rule changed under the open page: show what is current
+      setAgree(false);
+      setConsentErr(e?.status === 400 ? "The consent text was updated while this page was open. Please read it again above, then agree."
+        : e?.status === 409 ? "This interview needs your resume first."
+        : "That didn't go through. Check your connection and try again.");
+    }
   }
 
   async function begin() {
@@ -117,12 +130,12 @@ export default function Room() {
       </main>
     );
 
-  if (stage === "consent" && s.resume_mode === "required" && !s.resume_status)
-    return (   // a resume is required and none was given (the link was opened directly, not from the join page)
+  if (stage === "consent" && !s.resume_status && (s.resume_mode === "required" || (s.resume_mode !== "off" && !resumeDecided(token))))
+    return (   // no resume yet and the candidate hasn't chosen to skip (a reload, or the link opened directly)
       <main className="narrow" style={{ paddingTop: "7vh", paddingBottom: 64 }}>
         <Brand />
         <div style={{ marginTop: 28 }}>
-          <ResumeStep token={token} required onDone={() => api(`/api/s/${token}`).then((d) => setS(d))} />
+          <ResumeStep token={token} required={s.resume_mode === "required"} onDone={() => api(`/api/s/${token}`).then((d) => setS(d))} />
         </div>
       </main>
     );
@@ -179,6 +192,7 @@ export default function Room() {
           <button className="btn primary lg" disabled={!agree} onClick={consent}>Agree and check my microphone</button>
           <span className="small dim">Nothing is recorded until you agree.</span>
         </div>
+        {consentErr && <p className="err" role="alert">{consentErr}</p>}
 
         <p className="small" style={{ marginTop: 28, paddingTop: 18, borderTop: "1px solid var(--line)" }}>
           {s.human_requested
@@ -202,6 +216,7 @@ export default function Room() {
           <div className="bar" style={{ height: 10 }}><i style={{ width: `${Math.round(mic * 100)}%`, background: mic > 0.08 ? "var(--cand)" : "var(--line2)", transition: "width .08s" }} /></div>
           <p className="small" style={{ margin: "10px 0 0", color: micErr ? "var(--bad)" : mic > 0.08 ? "var(--cand)" : "var(--ink2)", fontWeight: 600 }}>
             {micErr || (mic > 0.08 ? "Maya can hear you." : "Listening for your voice…")}
+            {micErr && <button className="btn sm" style={{ marginLeft: 10 }} onClick={() => setMicTry((n) => n + 1)}>Try again</button>}
           </p>
         </div>
         <ul style={{ margin: "22px 0 0", paddingLeft: 20, display: "grid", gap: 8, color: "var(--ink2)" }}>
