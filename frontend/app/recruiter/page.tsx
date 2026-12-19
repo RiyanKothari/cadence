@@ -12,6 +12,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
   const [title, setTitle] = useState("");
   const [jd, setJd] = useState("");
   const [facts, setFacts] = useState("");
+  const [anyLang, setAnyLang] = useState(true);
   const [resumeMode, setResumeMode] = useState("optional");
   const [lang, setLang] = useState("en-IN");
   const [dur, setDur] = useState(12);
@@ -28,7 +29,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
   async function create() {
     setBusy("create");
     try {
-      const iv = await api("/api/interviews", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd, language: lang, duration_min: dur, criteria: crit, role_facts: facts, resume_mode: resumeMode }) });
+      const iv = await api("/api/interviews", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd, language: lang, duration_min: dur, criteria: crit, role_facts: facts, resume_mode: resumeMode, languages: anyLang ? ["en-IN", "hi-IN"] : [lang] }) });
       onDone(iv.id);
     } catch { setErr("Could not create the interview."); setBusy(""); }
   }
@@ -44,6 +45,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
           <div><label htmlFor="minutes">Minutes</label><input id="minutes" type="number" min={5} max={45} value={dur} onChange={(e) => setDur(+e.target.value)} /></div>
         </div>
       </div>
+      <label className="check small"><input type="checkbox" checked={anyLang} onChange={(e) => setAnyLang(e.target.checked)} /> Let each candidate choose English or Hindi at the start (same topics and scoring in both)</label>
       <div><label htmlFor="jd">Job description (optional, used to suggest criteria and questions)</label><textarea id="jd" value={jd} onChange={(e) => setJd(e.target.value)} /></div>
       <div>
         <label htmlFor="resume-mode">Candidate resumes</label>

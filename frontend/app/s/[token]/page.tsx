@@ -9,6 +9,7 @@ import Brand from "@/components/Brand";
 import Receipt from "@/components/Receipt";
 import ResumeStep, { resumeDecided } from "@/components/ResumeStep";
 import PracticeReport from "@/components/PracticeReport";
+import LanguageStep from "@/components/LanguageStep";
 
 type Stage = "loading" | "consent" | "check" | "live" | "done" | "error";
 
@@ -140,6 +141,16 @@ export default function Room() {
         <Brand />
         <h1 style={{ fontSize: 36, marginTop: 28 }}>This interview link isn&apos;t working.</h1>
         <p style={{ marginTop: 12 }}>It may have been mistyped, or the interview may have been removed. Please use the link from your invitation, or contact the person who sent it.</p>
+      </main>
+    );
+
+  if (stage === "consent" && !s.practice && s.languages?.length > 1 && !s.language_chosen)
+    return (   // asked first: the interview is prepared in the language the candidate is comfortable in
+      <main className="narrow" style={{ paddingTop: "7vh", paddingBottom: 64 }}>
+        <Brand />
+        <div style={{ marginTop: 28 }}>
+          <LanguageStep token={token} offered={s.languages} known={s.languages_known || []} onDone={() => api(`/api/s/${token}`).then((d) => setS(d))} />
+        </div>
       </main>
     );
 

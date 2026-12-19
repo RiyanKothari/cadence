@@ -144,3 +144,28 @@ def initial_state(plan: list[dict], criteria: list[dict]) -> dict:
 
 
 _ = re
+
+
+async def localize_plan(llm: LLM, plan: list[dict], criteria: list[dict], language: str) -> list[dict]:
+    """The same plan in another language: same topics, ids, budgets and probe limits, so a candidate who chose Hindi
+    is assessed on exactly what an English candidate is. Each question is checked; a bad one falls back to the template."""
+    from .prompts import LANG_NAME
+    from .script import one_ask, tidy_question
+    cmap = {c["id"]: c for c in criteria}
+    items = [{"id": p["id"], "question": p["question"]} for p in plan]
+    system = (f"Translate interview questions into {LANG_NAME.get(language, language)} for a spoken interview. Keep the meaning, the difficulty "
+              "and exactly one question each. Natural speech, not word for word. Return JSON {\"questions\": [{\"id\", \"question\"}]}.")
+    try:
+        r = await llm.json("plan", system, str(items), temperature=0.2, max_tokens=1600, hint={"questions": items}, timeout=90, attempts=2)
+        got = {str(x.get("id")): str(x.get("question") or "").strip() for x in (r or {}).get("questions", []) if isinstance(x, dict)}
+    except Exception:  # noqa: BLE001
+        got = {}
+    out = []
+    for p in plan:
+        q = one_ask(got.get(p["id"], ""))
+        if language != "hi-IN":
+            q = tidy_question(q)
+        if not _usable_question(q, language):
+            q = _template(cmap.get(p["criterion_id"], {"name": "this"}), language)
+        out.append({**p, "question": q, "simple": q, "source": "translated" if q == got.get(p["id"]) else "template"})
+    return out

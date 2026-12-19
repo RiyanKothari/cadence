@@ -25,8 +25,7 @@ export default function Join() {
     try {
       const { token } = await api(`/api/join/${slug}`, { method: "POST", body: JSON.stringify({ name }) });
       localStorage.setItem(`cadence:join:${slug}`, token);
-      if ((info?.resume_mode || "optional") === "off") router.push(`/s/${token}`);
-      else { setPending(token); setBusy(false); }
+      router.push(`/s/${token}`);   // language, resume and consent are all asked there, in that order
     } catch (e: any) {
       setErr(e?.status === 422 || e?.status === 410 ? (e.message || "Please enter your name.") : "Could not start. Please try again.");
       setBusy(false);

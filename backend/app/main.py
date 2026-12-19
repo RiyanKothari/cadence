@@ -112,6 +112,7 @@ class InterviewIn(BaseModel):
     criteria: list[CriterionIn] = []
     role_facts: str = Field(default="", max_length=6000)
     resume_mode: str = Field(default="optional", pattern="^(off|optional|required)$")
+    languages: list[str] = ["en-IN", "hi-IN"]   # what a candidate may choose at the start
 
 
 class SuggestIn(BaseModel):
@@ -119,9 +120,39 @@ class SuggestIn(BaseModel):
     job_description: str = ""
 
 
+LANG_LABEL = {"en-IN": "English", "hi-IN": "Hindi / Hinglish"}
+
+
+def session_lang(sess: models.Session) -> str:
+    return sess.language or sess.interview.language
+
+
+def session_plan(iv: models.Interview, lang: str) -> list[dict]:
+    """The plan in the candidate's language: the interview's own, or its translation with the same ids."""
+    return iv.plan if lang == iv.language else (iv.plan_i18n or {}).get(lang) or iv.plan
+
+
+_LOCALIZING: dict[str, asyncio.Task] = {}
+
+
+async def ensure_plan(iid: str, lang: str) -> None:
+    """Translate an interview's plan into `lang` once; later candidates reuse it."""
+    async with db.session() as s:
+        iv = await s.get(models.Interview, iid)
+        if not iv or lang == iv.language or (iv.plan_i18n or {}).get(lang):
+            return
+        plan, crit = iv.plan, iv.criteria
+    from .agent.plan import localize_plan
+    out = await localize_plan(get_deps().llm, plan, crit, lang)
+    async with db.session() as s:
+        iv = await s.get(models.Interview, iid)
+        iv.plan_i18n = {**(iv.plan_i18n or {}), lang: out}
+        await s.commit()
+
+
 def iv_out(iv: models.Interview, n_sessions: int | None = None) -> dict:
     return {"id": iv.id, "slug": iv.slug, "title": iv.title, "job_description": iv.job_description, "language": iv.language,
-            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "is_open": iv.is_open is not False, "kind": iv.kind or "hiring", "created_at": iv.created_at.isoformat(),
+            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "is_open": iv.is_open is not False, "kind": iv.kind or "hiring", "languages": iv.languages or [iv.language], "created_at": iv.created_at.isoformat(),
             "candidates": n_sessions}
 
 
@@ -139,7 +170,8 @@ async def api_create_interview(body: InterviewIn):
     crit = normalize_criteria([c.model_dump() for c in body.criteria]) or await suggest_criteria(llm, body.title, body.job_description)
     plan = await build_plan(llm, body.title, body.job_description, body.language, body.duration_min, crit)
     iv = models.Interview(slug=secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")[:8], title=body.title, job_description=body.job_description,
-                          language=body.language, duration_min=body.duration_min, criteria=crit, plan=plan, role_facts=body.role_facts, resume_mode=body.resume_mode)
+                          language=body.language, duration_min=body.duration_min, criteria=crit, plan=plan, role_facts=body.role_facts, resume_mode=body.resume_mode,
+                          languages=[x for x in dict.fromkeys([body.language, *body.languages]) if x in LANG_LABEL])
     async with db.session() as s:
         s.add(iv)
         await s.commit()
@@ -440,7 +472,9 @@ async def api_session_public(token: str):
     if not sess:
         raise HTTPException(404)
     iv = sess.interview
-    return {"status": sess.status, "end_reason": sess.end_reason or "", "practice": (iv.kind or "") == "practice", "name": sess.candidate_name, "title": iv.title, "duration_min": iv.duration_min, "language": iv.language,
+    return {"status": sess.status, "end_reason": sess.end_reason or "", "practice": (iv.kind or "") == "practice", "name": sess.candidate_name,
+            "languages": [{"code": x, "label": LANG_LABEL.get(x, x)} for x in (iv.languages or [iv.language])],
+            "language_chosen": sess.language or "", "languages_known": sess.languages_known or [], "title": iv.title, "duration_min": iv.duration_min, "language": iv.language,
             "consented": sess.consent_at is not None, "consent": {"version": consent_version(iv.kind == "practice"), "text": consent_text(iv.kind == "practice")},
             "remaining_s": max(0, round(iv.duration_min * 60 * (1.25 if sess.accommodation else 1) - sess.elapsed_s)),   # same budget the runtime uses
             # Candidates want to know what is being measured. Names and descriptions only: never weights or anchors.
@@ -467,7 +501,8 @@ async def _process_resume(sid: str) -> None:
     async with db.session() as s:
         sess = (await s.execute(select(models.Session).where(models.Session.id == sid).options(selectinload(models.Session.interview)))).scalar_one()
         text, iv = sess.resume_text, sess.interview
-        plan, criteria, lang = iv.plan, iv.criteria, iv.language
+        lang = session_lang(sess)
+        plan, criteria = session_plan(iv, lang), iv.criteria
     llm = get_deps().llm
     try:
         profile = await rz.build_profile(llm, text)
@@ -576,6 +611,42 @@ async def api_practice(request: Request, name: str = Form(...), role: str = Form
     _resume_jobs.add(t)
     t.add_done_callback(_resume_jobs.discard)
     return {"token": token, "criteria": [c["name"] for c in crit], "questions": len(plan)}
+
+
+class LanguageIn(BaseModel):
+    comfortable: list[str] = Field(min_length=1)
+    choice: str
+
+
+@app.post("/api/s/{token}/language")
+async def api_language(token: str, body: LanguageIn):
+    """Asked first: which languages the candidate is comfortable in, and which this interview should be in.
+    The questions are prepared in that language before they reach consent, on the same topics as everyone else's."""
+    async with db.session() as s:
+        sess = (await s.execute(select(models.Session).where(models.Session.token == token)
+                                .options(selectinload(models.Session.interview)))).scalar_one_or_none()
+        if not sess:
+            raise HTTPException(404)
+        offered = sess.interview.languages or [sess.interview.language]
+        if body.choice not in offered:
+            raise HTTPException(422, "That language isn't offered for this interview.")
+        if sess.status not in ("created", "consented"):
+            raise HTTPException(409, "The interview has already started.")
+        sess.languages_known = [x[:20] for x in body.comfortable][:6]
+        changed = sess.language != body.choice
+        sess.language = body.choice
+        iid, sid, has_resume = sess.interview.id, sess.id, bool(sess.resume_text)
+        await s.commit()
+    await ensure_plan(iid, body.choice)
+    if changed and has_resume:            # tailoring was done in the old language: redo it in the new one
+        async with db.session() as s:
+            sess = await s.get(models.Session, sid)
+            sess.resume_status = "reading"
+            await s.commit()
+        t = asyncio.create_task(_process_resume(sid))
+        _resume_jobs.add(t)
+        t.add_done_callback(_resume_jobs.discard)
+    return {"ok": True, "language": body.choice}
 
 
 class PrefsIn(BaseModel):
