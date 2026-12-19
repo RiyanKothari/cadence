@@ -250,3 +250,20 @@ def test_a_one_word_ack_is_not_spoken():
     from app.agent.script import neutral_ack
     assert neutral_ack("missing, got it.") == ""
     assert neutral_ack("Missing database index, got it.") == "Missing database index, got it."
+
+
+def test_a_claim_is_read_aloud_whole_and_without_filler():
+    from app.agent.brain import short_quote
+    assert short_quote("Led a team of 4 engineers to migrate the ledger from cron jobs to Kafka streams").endswith("Kafka streams")
+    assert short_quote("To be honest I built the whole checkout alone").startswith("I built")
+    long = "I built the reconciliation service, the ledger sync, the retry queue and the alerting for every merchant in the region"
+    out = short_quote(long)
+    assert len(out.split()) <= 18 and out.split()[-1] not in ("the", "to", "and", "for", "in")
+
+
+def test_the_question_excerpt_starts_at_the_question_not_mid_word():
+    from app.evaluation.evaluator import question_part
+    q = "Tell me about a system you built recently. What parts did you design?"
+    text = "Hi Asha, I'm Maya, an AI interviewer. Thanks for making the time. " * 4 + q
+    assert question_part(text, [q]) == q
+    assert question_part(text, []).split()[0][0].isupper()

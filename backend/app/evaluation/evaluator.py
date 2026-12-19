@@ -197,6 +197,24 @@ def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: 
     return out, {"quotes_dropped": dropped_total, "scores_discarded_unsupported": unsupported}
 
 
+def question_part(text: str, known: list[str], limit: int = 400) -> str:
+    """The question inside a turn, without the greeting before it: from where a known question wording starts, else
+    whole sentences from the end. Never a slice that starts mid-word."""
+    for q in known:
+        head = " ".join((q or "").split()[:6])
+        if head and head in text:
+            return text[text.index(head):][:limit * 2]
+    if len(text) <= limit:
+        return text
+    parts = re.split(r"(?<=[.?!।])\s+", text)
+    out = ""
+    for sent in reversed(parts):
+        if out and len(sent) + len(out) + 1 > limit:
+            break
+        out = f"{sent} {out}".strip()
+    return out
+
+
 def attach_questions(rows: list[dict], turns: list, plan: list, state: dict) -> None:
     """For each criterion: exactly what Maya asked about it (tailored wording included) and why each follow-up was asked."""
     crit_of = {p["id"]: p["criterion_id"] for p in plan}
@@ -207,7 +225,8 @@ def attach_questions(rows: list[dict], turns: list, plan: list, state: dict) -> 
             if t.role == "ai" and crit_of.get(getattr(t, "topic_id", "")) == r["criterion_id"] and getattr(t, "act", "") in ("open", "next", "probe", "clarify", "readback", "contradiction", "skip_audio"):
                 text = (t.spoken_text if t.interrupted else t.text) or ""
                 if text:
-                    asked.append({"seq": t.seq, "act": t.act, "text": text[-400:]})
+                    known = [p.get("question", "") for p in plan if p["id"] == getattr(t, "topic_id", "")] + [tailored.get(getattr(t, "topic_id", ""), {}).get("question", "")]
+                    asked.append({"seq": t.seq, "act": t.act, "text": question_part(text, known)})
         r["asked"] = asked[:6]
         tp = next((tailored[p["id"]] for p in plan if p["criterion_id"] == r["criterion_id"] and p["id"] in tailored), None)
         if tp:

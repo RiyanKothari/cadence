@@ -169,10 +169,29 @@ def coerce_assessment(a: dict) -> dict:
     return out
 
 
+_LEAD = re.compile(r"^(?:(?:to be honest|honestly|actually|basically|so|well|like|um+|uh+|and|but)\b[,\s]*)+", re.I)
+_DANGLING = {"to", "the", "a", "an", "of", "and", "or", "from", "with", "by", "in", "on", "for", "at", "into", "that", "which", "my", "our",
+             "का", "की", "के", "में", "से", "और", "को"}
+
+
+def short_quote(text: str, limit: int = 18) -> str:
+    """A claim as Maya says it aloud: no lead-in filler, cut at a clause rather than mid-phrase, never ending on 'to' or 'the'."""
+    text = _LEAD.sub("", (text or "").strip()).strip(" ,")
+    w = text.split()
+    if len(w) > limit:
+        cut = " ".join(w[:limit])
+        clause = max(cut.rfind(","), cut.rfind(";"), cut.rfind(" - "))
+        text = cut[:clause] if clause > len(cut) // 3 else cut
+    w = text.rstrip(" ,;.-").split()
+    while len(w) > 3 and w[-1].lower().strip(",.;") in _DANGLING:
+        w.pop()
+    out = " ".join(w).rstrip(" ,;.-")
+    return out[:1].lower() + out[1:] if out[:2] != "I " and not out[:2].isupper() else out
+
+
 def _short(c: dict) -> str:
     from .script import second_person
-    w = (c.get("quote") or c.get("value") or "").split()
-    return second_person(" ".join(w[:14]) + (" ..." if len(w) > 14 else ""))
+    return second_person(short_quote(c.get("quote") or c.get("value") or ""))
 
 
 # --- graph nodes -------------------------------------------------------------------------------------------------
