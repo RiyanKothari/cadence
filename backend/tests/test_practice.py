@@ -74,3 +74,22 @@ async def test_practice_consent_says_practice_not_hiring(server):
         c = (await h.get(f"/api/s/{tok}")).json()["consent"]
         assert c["version"].endswith("-practice") and not any("hiring team reviews" in x for x in c["text"])
         assert (await h.post(f"/api/s/{tok}/consent", json={"agree": True, "version": c["version"].replace("-practice", "")})).status_code == 400
+
+
+def test_fixes_from_simulated_practice_runs():
+    from types import SimpleNamespace as NS
+    from app.agent import roleqa
+    from app.agent.script import render
+    from app.resume import valid_tailored, template_question
+    assert roleqa.is_done("नहीं, धन्यवाद।") and roleqa.is_done("जी नहीं") and roleqa.is_done("No, that's all.")
+    proj = {"name": "payment reconciliation service", "tech": ["PostgreSQL"]}
+    eng = "Thinking of your payment reconciliation service, how did you design the PostgreSQL schema?"
+    assert valid_tailored(eng, proj, "en-IN") and not valid_tailored(eng, proj, "hi-IN")
+    q = template_question({"question": "बताइए आपने कोई ऐसा टेस्ट लिखा जिससे बग पकड़ा गया?"}, {"name": "CampusRide"}, "hi-IN")
+    assert q.count("बताइए") == 1
+    ack = NS(act="probe", answer="The crashes stopped, and memory stayed flat at about 600 megabytes.", question="", claim="", gaps=[], reason="",
+             assessment={"ack": "Memory stayed flat at about 600 megab, got it.", "probe": "What did you change first?"})
+    assert render(ack, lang="en-IN")[0] == "Memory stayed flat at about 600 megabytes, got it."
+    wrap = NS(act="wrap", answer="", question="", claim="", gaps=[], reason="", assessment={})
+    assert "hiring team" in render(wrap, lang="en-IN")[0] and "hiring team" not in render(wrap, lang="en-IN", practice=True)[0]
+    assert "हायरिंग" not in render(wrap, lang="hi-IN", practice=True)[0]

@@ -26,7 +26,7 @@ SYNONYMS = {
 }
 PAY = SYNONYMS["pay"]
 DONE = re.compile(r"^\W*(no|nope|nothing|none|not really|no questions?|that'?s (all|it)|i'?m good|all good|no thanks?|nahi|kuch nahi|"
-                  r"नहीं|कुछ नहीं)\b", re.I)
+                  r"नहीं|कुछ नहीं|जी नहीं|बस इतना ही|और कुछ नहीं)(?![\w\u0900-\u097F])", re.I)   # \b fails after a Hindi vowel sign
 
 
 def _terms(text: str) -> set[str]:

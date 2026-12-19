@@ -30,6 +30,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
+PRACTICE = False
+JOB_TEXT = ("Backend Engineer Intern. You will build payment services in Python and PostgreSQL, work with Kafka event streams, "
+            "and join the on-call rotation. We value ownership, clear communication and careful testing.")
 ROLE_FACTS = "The role is hybrid: three days a week in the Bengaluru office.\nShortlisted candidates have one live technical round within a week."
 
 # --- what each persona knows ------------------------------------------------------------------------------------
@@ -45,6 +48,8 @@ STRONG = {
     "own": ["The matching logic and the idempotency keys were mine; a teammate wrote the dashboards."],
     "team": ["We were a team of four. I owned the consumer and its tests, and reviewed the schema changes."],
     "fail": ["I once shipped a migration without a rollback. It failed on a large table, and since then I always write the down step first."],
+    "intro": ["I'm in my final year of B.Tech Computer Science at IIT Delhi. Last summer I interned at Razorleaf Payments, where I built a "
+              "payment reconciliation service and moved the ledger to Kafka. I want this role because I enjoy backend systems where correctness matters."],
     "explain": ["I'd start from what they already know. For idempotency I compare it to pressing a lift button twice: the lift still comes once. "
                 "Then I show the real retry log where a payment was charged twice, and we write the key check together."],
     "feedback": ["In a code review my lead said my functions were doing too much. I split the reconciliation job into fetch, match and write, "
@@ -72,6 +77,7 @@ HINDI = {
     "own": ["मैचिंग का लॉजिक और टेस्ट मेरे थे, डैशबोर्ड एक साथी ने बनाए।"],
     "team": ["हम चार लोगों की टीम थे, कंज़्यूमर मेरा था।"],
     "fail": ["एक बार मैंने बिना रोलबैक के माइग्रेशन चलाया और वह फ़ेल हुआ। तब से मैं पहले वापसी का रास्ता लिखती हूँ।"],
+    "intro": ["मैं आईआईटी दिल्ली में कंप्यूटर साइंस के आख़िरी साल में हूँ। पिछली गर्मियों में मैंने एक पेमेंट कंपनी में इंटर्नशिप की और पेमेंट मिलान की सर्विस बनाई। मुझे बैकएंड सिस्टम पसंद हैं, इसलिए यह भूमिका चाहती हूँ।"],
     "explain": ["मैं वही से शुरू करती हूँ जो वे पहले से जानते हैं, फिर असली लॉग दिखाकर साथ में कोड लिखते हैं।"],
     "feedback": ["कोड रिव्यू में मेरी लीड ने कहा मेरे फ़ंक्शन बहुत बड़े हैं। मैंने उन्हें तीन हिस्सों में बाँटा, और रिव्यू कमेंट एक तिहाई रह गए।"],
     "quality": ["मैंने सर्विस और लेजर के बीच कॉन्ट्रैक्ट टेस्ट जोड़े, तो पहले महीने में दो गलत बदलाव सीआई में ही पकड़े गए।"],
@@ -117,6 +123,7 @@ PERSONAS = {
 }
 
 INTENTS = [
+    ("intro", r"introduce yourself|about yourself|your background|परिचय"),
     ("feedback", r"feedback|criticis|changed your approach|सुझाव|प्रतिक्रिया"),
     ("explain", r"explain|teach|new to it|walk .* through .* concept|communicat|समझाएँ|समझाइए"),
     ("quality", r"quality|best practice|testing|tests?\b|maintain|गुणवत्ता"),
@@ -276,10 +283,18 @@ def judge(p: Persona, log: list[dict], res: dict, ended: bool, wall_s: float, la
 async def interview(host: str, h, p: Persona, minutes: int, llm=None, verbose: bool = False) -> dict:
     from conftest import Cand
     from app.providers.audio import silence
-    iv = (await h.post("/api/interviews", json={"title": "Backend Engineer Intern", "duration_min": minutes, "language": p.lang,
-                                                  "role_facts": ROLE_FACTS, "resume_mode": "optional" if p.with_resume else "off"})).json()
-    tok = (await h.post(f"/api/join/{iv['slug']}", json={"name": f"Sim {p.name.title()}"})).json()["token"]
-    if p.with_resume:
+    if PRACTICE:
+        from tools.seed_demo import SAMPLE_RESUME
+        r = await h.post("/api/practice", data={"name": f"Sim {p.name.title()}", "role": "Backend Engineer Intern", "language": p.lang,
+                                                 "minutes": str(minutes), "job_text": JOB_TEXT, "degree": "B.Tech Computer Science",
+                                                 "institution": "IIT Delhi", "year": "2027", "resume_text": SAMPLE_RESUME})
+        tok = r.json()["token"]
+        iv = None
+    else:
+        iv = (await h.post("/api/interviews", json={"title": "Backend Engineer Intern", "duration_min": minutes, "language": p.lang,
+                                                      "role_facts": ROLE_FACTS, "resume_mode": "optional" if p.with_resume else "off"})).json()
+        tok = (await h.post(f"/api/join/{iv['slug']}", json={"name": f"Sim {p.name.title()}"})).json()["token"]
+    if p.with_resume or PRACTICE:
         from tools.seed_demo import SAMPLE_RESUME
         await h.post(f"/api/s/{tok}/resume", data={"text": SAMPLE_RESUME})
         for _ in range(240):
@@ -384,6 +399,26 @@ async def interview(host: str, h, p: Persona, minutes: int, llm=None, verbose: b
         _ = silence
     wall = time.time() - t0
     await c.close()
+    report = None
+    if PRACTICE:
+        for _ in range(150):
+            report = (await h.get(f"/api/s/{tok}/receipt")).json().get("practice")
+            if report and report["status"] == "ready":
+                break
+            await asyncio.sleep(2)
+        res = {"recommendation": (report or {}).get("recommendation"), "overall": (report or {}).get("overall"),
+               "criteria": (report or {}).get("criteria", [])}
+        findings = judge(p, log, res, ended, wall, latencies, budget)
+        first = next((e for e in log if e["who"] == "maya"), {})
+        if "introduce yourself" not in first.get("text", "") and "परिचय" not in first.get("text", ""):
+            findings.append(f"the practice interview did not open with an introduction: {first.get('text', '')[-140:]}")
+        if not report or report["status"] != "ready":
+            findings.append("the practice report never became ready")
+        elif not report.get("talking_points"):
+            findings.append("the practice report has no talking points")
+        return {"persona": p.name, "lang": p.lang, "recommendation": res["recommendation"], "overall": res["overall"],
+                "scores": {c["name"]: c.get("score") for c in res["criteria"]}, "ended": ended, "wall_s": round(wall),
+                "findings": findings, "log": log, "report": report}
     sid = (await h.get(f"/api/interviews/{iv['id']}")).json()["sessions"][0]["id"]
     res = {}
     for _ in range(150):
@@ -459,6 +494,8 @@ if __name__ == "__main__":
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--out", default="")
     ap.add_argument("--parallel", type=int, default=4)
+    ap.add_argument("--practice", action="store_true", help="candidates set up their own practice interview")
     a = ap.parse_args()
+    PRACTICE = a.practice
     n = asyncio.run(main([x for x in a.only.split(",") if x], a.minutes, a.llm_candidate, a.verbose, a.out or None, a.parallel))
     sys.exit(1 if n else 0)

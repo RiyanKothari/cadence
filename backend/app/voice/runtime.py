@@ -147,7 +147,7 @@ class LiveSession:
                 return False
             self.sid = sess.id
             iv = sess.interview
-            self.interview = {"id": iv.id, "title": iv.title, "language": iv.language, "duration_min": iv.duration_min,
+            self.interview = {"id": iv.id, "title": iv.title, "language": iv.language, "duration_min": iv.duration_min, "practice": iv.kind == "practice",
                               "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or ""}
             self.accommodation = bool(sess.accommodation)
             self.human_requested = sess.human_requested_at is not None
@@ -652,7 +652,14 @@ class LiveSession:
     async def speak(self, d: Directive, m: dict) -> None:
         lang = self._lang()
         sents = render(d, lang=lang, name=self.name, minutes=self.interview["duration_min"], seq=self.seq,
-                       simple=self._plan_item(d.topic_id or self.st.get("current")).get("simple", ""), ended_by=self._ended_by(d))
+                       simple=self._plan_item(d.topic_id or self.st.get("current")).get("simple", ""), ended_by=self._ended_by(d),
+                       practice=bool(self.interview.get("practice")))
+        norm = lambda x: re.sub(r"\W+", " ", (x or "").lower()).strip()
+        if d.act == "probe" and sents and norm(sents[-1]) and norm(sents[-1]) in norm(self.last_ai_text or ""):
+            # The same follow-up twice in a row: the candidate already heard it and did not have more to say to it.
+            from ..agent.script import generic_probe
+            alt = generic_probe(d.gaps, lang)
+            sents = [x for x in sents[:-1] if x] + [alt if norm(alt) not in norm(self.last_ai_text or "") else generic_probe(["result"], lang)]
         # The same acknowledgement twice in one interview sounds like a recording: say each one once.
         said_acks = self.st.setdefault("acks", [])
         if len(sents) > 1 and re.search(r",\s*(got it|समझ गई)[.।]?$", sents[0], re.I):

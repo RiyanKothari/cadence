@@ -204,18 +204,46 @@ def neutral_ack(s: str) -> str:
     return s if s[-1] in ".!।" else s + "."
 
 
+PRACTICE_T = {   # a practice run has no hiring team: the lines that mention one say what is true instead
+    "en-IN": {
+        "qa_pass": "That isn't in the job posting you gave me, so I won't guess. It's a good one to ask the company directly.",
+        "qa_pay": "Pay isn't in the job posting you gave me; it's worth asking the company directly.",
+        "qa_note": "Thank you, that's part of your practice record now.",
+        "qa_wrap": "That's the end of your practice interview. Your report is on the next screen.",
+        "wrap": "That's all my questions, thank you. Your practice report is on the next screen.",
+        "wrap_time": "We're at time, so I'll stop here. Thank you. Your practice report is on the next screen.",
+        "wrap_stop": "Of course, we can stop here. Your report covers what we got through.",
+    },
+    "hi-IN": {
+        "qa_pass": "यह आपके दिए जॉब विवरण में नहीं है, तो मैं अंदाज़ा नहीं लगाऊँगी। यह कंपनी से सीधे पूछना अच्छा रहेगा।",
+        "qa_pay": "वेतन आपके दिए जॉब विवरण में नहीं है; यह कंपनी से सीधे पूछना अच्छा रहेगा।",
+        "qa_note": "धन्यवाद, यह आपके प्रैक्टिस रिकॉर्ड में जुड़ गया है।",
+        "qa_wrap": "आपका प्रैक्टिस इंटरव्यू पूरा हुआ। आपकी रिपोर्ट अगली स्क्रीन पर है।",
+        "wrap": "मेरे सवाल पूरे हुए, धन्यवाद। आपकी प्रैक्टिस रिपोर्ट अगली स्क्रीन पर है।",
+        "wrap_time": "हमारा समय पूरा हो गया, तो यहीं रुकते हैं। धन्यवाद। आपकी प्रैक्टिस रिपोर्ट अगली स्क्रीन पर है।",
+        "wrap_stop": "ज़रूर, हम यहीं रुकते हैं। जितनी बात हुई, उसकी रिपोर्ट आपको मिलेगी।",
+    },
+}
+
+
 def render(d, **kw) -> list[str]:
     """The sentences Maya speaks for directive `d`, each starting with a capital letter."""
     return [x[:1].upper() + x[1:] if x[:1].isalpha() else x for x in _render(d, **kw)]
 
 
-def _render(d, *, lang: str, name: str = "", minutes: int = 15, seq: int = 0, simple: str = "", ended_by: str = "") -> list[str]:
+def _render(d, *, lang: str, practice: bool = False, name: str = "", minutes: int = 15, seq: int = 0, simple: str = "", ended_by: str = "") -> list[str]:
     """The sentences Maya speaks for directive `d`."""
     t = T.get(lang, T["en-IN"])
+    if practice:
+        t = {**t, **PRACTICE_T.get(lang, PRACTICE_T["en-IN"])}
     a = d.assessment or {}
     ack = fit_language(neutral_ack(a.get("ack", "")), lang)
     if ack and d.answer and not _about(ack, d.answer):
         ack = ""                           # an acknowledgement of something they did not say is worse than none
+    if ack and d.answer:                   # "600 megab, got it." completed from the candidate's own words
+        m = re.match(r"(.*?)(,\s*(?:got it|समझ गई)[.।]?)$", ack, re.I)
+        if m:
+            ack = whole_words(m.group(1), d.answer) + m.group(2)
     if ack and not set(re.findall(r"\d+(?:\.\d+)?", ack)) <= set(re.findall(r"\d+(?:\.\d+)?", d.answer or "")):
         ack = ""                           # "600 megabytes" acknowledged as "60": a wrong fact is worse than no acknowledgement
     q = d.question

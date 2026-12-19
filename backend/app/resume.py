@@ -202,7 +202,8 @@ def _lc(q: str) -> str:
 def template_question(item: dict, project: dict, lang: str) -> str:
     name = project.get("name") or "one of your projects"
     if lang == "hi-IN":
-        return f"आपके रिज़्यूमे में {name} का ज़िक्र है। उसी को लेकर बताइए: {item['question']}"
+        rest = re.sub(r"^\s*(बताइए|बताएँ|बताइये)\s*[,:]?\s*", "", item["question"])
+        return f"आपके रिज़्यूमे में {name} का ज़िक्र है। उसी को लेकर बताइए, {rest}"
     line = (project.get("quote") or "").strip()
     first = re.split(r"(?<=[.;])\s", line)[0].rstrip(" .;,")
     if ACTION.match(first) and len(first.split()) <= 22:
@@ -210,7 +211,12 @@ def template_question(item: dict, project: dict, lang: str) -> str:
     return f"Your resume mentions {name}. Thinking about that work, {_lc(item['question'])}"
 
 
-def valid_tailored(q: str, project: dict) -> bool:
+def valid_tailored(q: str, project: dict, lang: str | None = None) -> bool:
+    deva, latin = len(re.findall(r"[\u0900-\u097F]", q or "")), len(re.findall(r"[A-Za-z]", q or ""))
+    if lang == "hi-IN" and deva < latin:
+        return False                       # an English question in a Hindi interview
+    if lang == "en-IN" and deva > latin:
+        return False
     if not q or not q.strip().endswith("?") or len(q.split()) > 36 or q.count("?") > 1:
         return False
     if re.search(r",? and (what|how|which|why|did)\b|और\s+(\S+\s+){0,3}(कैसे|क्या|क्यों|किस|कौन)", q, re.I):
@@ -241,7 +247,7 @@ async def tailor(llm: LLM, plan: list[dict], criteria: list[dict], profile: dict
                                f"Candidate's project: {proj.get('name')}: {proj.get('summary')}\nLanguage: {'Hindi (Devanagari)' if lang == 'hi-IN' else 'English'}",
                                temperature=0.3, max_tokens=160, hint={"question": item["question"], "project": proj}, timeout=60, attempts=1)
             cand = str((r or {}).get("question") or "").strip()
-            if valid_tailored(cand, proj):
+            if valid_tailored(cand, proj, lang):
                 q, method = cand, "model"
         except (LLMError, TimeoutError):
             pass
