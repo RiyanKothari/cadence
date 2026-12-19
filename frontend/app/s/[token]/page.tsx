@@ -8,6 +8,7 @@ import Tape, { Seg, TapeKey } from "@/components/Tape";
 import Brand from "@/components/Brand";
 import Receipt from "@/components/Receipt";
 import ResumeStep, { resumeDecided } from "@/components/ResumeStep";
+import PracticeReport from "@/components/PracticeReport";
 
 type Stage = "loading" | "consent" | "check" | "live" | "done" | "error";
 
@@ -157,6 +158,7 @@ export default function Room() {
       <main className="narrow fade-in" style={{ paddingTop: "7vh", paddingBottom: 64 }}>
         <Brand />
         <h1 style={{ fontSize: 40, margin: "28px 0 10px" }}>Hi {first}. Before we start: you&apos;ll be speaking with an AI.</h1>
+        {s.practice && <div className="notice" style={{ marginBottom: 12 }}>This is a practice interview you set up yourself. No company sees it; the report afterwards is for you.</div>}
         <p>{s.title} · about {s.duration_min} minutes · voice only, no camera.</p>
 
         <ol style={{ margin: "22px 0 0", paddingLeft: 20, display: "grid", gap: 10 }}>
@@ -263,6 +265,17 @@ export default function Room() {
     return (   // the receipt itself says what withdrawal deleted
       <main className="narrow fade-in" style={{ paddingTop: "8vh", paddingBottom: 64 }}>
         <Brand />
+        <Receipt token={token} />
+      </main>
+    );
+
+  if (stage === "done" && s?.practice)
+    return (
+      <main className="narrow fade-in" style={{ paddingTop: "8vh", paddingBottom: 64 }}>
+        <Brand />
+        <h1 style={{ fontSize: 40, margin: "28px 0 10px" }}>Nice work{first ? `, ${first}` : ""}. Here&apos;s how it went.</h1>
+        <p>This was your practice run: no company sees it. <a href="/practice">Set up another</a> whenever you like.</p>
+        <PracticeReport token={token} />
         <Receipt token={token} />
       </main>
     );

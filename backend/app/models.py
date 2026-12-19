@@ -35,6 +35,7 @@ class Interview(Base):
     resume_mode: Mapped[str] = mapped_column(String(10), default="optional")   # off | optional | required
     # A closed link takes no new candidates; anyone who already joined can still finish.
     is_open: Mapped[bool] = mapped_column(Boolean, default=True)
+    kind: Mapped[str] = mapped_column(String(10), default="hiring")   # hiring | practice (set up by a candidate for themself)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     sessions: Mapped[list["Session"]] = relationship(back_populates="interview")
 
@@ -44,6 +45,7 @@ class Session(Base):
     __tablename__ = "sessions"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     token: Mapped[str] = mapped_column(String(32), unique=True, index=True, default=_id)
+    academics: Mapped[dict] = mapped_column(JSON, default=dict)        # practice runs: degree, institution, year, score, coursework
     interview_id: Mapped[str] = mapped_column(ForeignKey("interviews.id"), index=True)
     candidate_name: Mapped[str] = mapped_column(String(200), default="")
     status: Mapped[str] = mapped_column(String(16), default="created")  # created|consented|live|completed|abandoned

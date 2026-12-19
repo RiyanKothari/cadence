@@ -38,8 +38,21 @@ CONSENT_TEXT = [
 ]
 
 
-def consent_text() -> list[str]:
-    return [x.format(days=get_settings().audio_retention_days) for x in CONSENT_TEXT]
+PRACTICE_LINES = {
+    "Your voice will be recorded and turned into text. Both are used only to evaluate you for this role.":
+        "Your voice will be recorded and turned into text, only to give you feedback on this practice run.",
+    "The AI does not make the hiring decision: a member of the hiring team reviews the conversation and decides.":
+        "This is practice: no company sees it, and the scores are feedback for you, not a hiring decision.",
+}
+
+
+def consent_text(practice: bool = False) -> list[str]:
+    lines = [PRACTICE_LINES.get(x, x) for x in CONSENT_TEXT] if practice else CONSENT_TEXT
+    return [x.format(days=get_settings().audio_retention_days) for x in lines]
+
+
+def consent_version(practice: bool = False) -> str:
+    return CONSENT_VERSION + ("-practice" if practice else "")
 
 
 async def loop_lag(deps) -> None:
@@ -108,7 +121,7 @@ class SuggestIn(BaseModel):
 
 def iv_out(iv: models.Interview, n_sessions: int | None = None) -> dict:
     return {"id": iv.id, "slug": iv.slug, "title": iv.title, "job_description": iv.job_description, "language": iv.language,
-            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "is_open": iv.is_open is not False, "created_at": iv.created_at.isoformat(),
+            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "is_open": iv.is_open is not False, "kind": iv.kind or "hiring", "created_at": iv.created_at.isoformat(),
             "candidates": n_sessions}
 
 
@@ -160,7 +173,8 @@ async def api_patch_interview(iid: str, body: PlanPatch):
 @app.get("/api/interviews", dependencies=[Depends(admin)])
 async def api_list_interviews():
     async with db.session() as s:
-        rows = (await s.execute(select(models.Interview).order_by(models.Interview.created_at.desc()))).scalars().all()
+        rows = (await s.execute(select(models.Interview).where(models.Interview.kind != "practice")
+                                .order_by(models.Interview.created_at.desc()))).scalars().all()
         counts = dict((await s.execute(select(models.Session.interview_id, func.count()).group_by(models.Session.interview_id))).all())
     return [iv_out(iv, counts.get(iv.id, 0)) for iv in rows]
 
@@ -426,8 +440,8 @@ async def api_session_public(token: str):
     if not sess:
         raise HTTPException(404)
     iv = sess.interview
-    return {"status": sess.status, "end_reason": sess.end_reason or "", "name": sess.candidate_name, "title": iv.title, "duration_min": iv.duration_min, "language": iv.language,
-            "consented": sess.consent_at is not None, "consent": {"version": CONSENT_VERSION, "text": consent_text()},
+    return {"status": sess.status, "end_reason": sess.end_reason or "", "practice": (iv.kind or "") == "practice", "name": sess.candidate_name, "title": iv.title, "duration_min": iv.duration_min, "language": iv.language,
+            "consented": sess.consent_at is not None, "consent": {"version": consent_version(iv.kind == "practice"), "text": consent_text(iv.kind == "practice")},
             "remaining_s": max(0, round(iv.duration_min * 60 * (1.25 if sess.accommodation else 1) - sess.elapsed_s)),   # same budget the runtime uses
             # Candidates want to know what is being measured. Names and descriptions only: never weights or anchors.
             "assessed_on": [{"name": c["name"], "description": c.get("description", "")} for c in iv.criteria],
@@ -502,6 +516,68 @@ async def api_resume(token: str, file: UploadFile | None = File(default=None), t
     return {"ok": True, "words": len(body.split())}
 
 
+_PRACTICE_BY_IP: dict[str, list[float]] = {}
+
+
+@app.post("/api/practice")
+async def api_practice(request: Request, name: str = Form(...), role: str = Form(...), job_text: str = Form(default=""),
+                       language: str = Form(default="en-IN"), minutes: int = Form(default=12), focus: str = Form(default="balanced"),
+                       degree: str = Form(default=""), institution: str = Form(default=""), year: str = Form(default=""),
+                       score: str = Form(default=""), coursework: str = Form(default=""), achievements: str = Form(default=""),
+                       resume_text: str = Form(default=""), file: UploadFile | None = File(default=None)):
+    """A practice interview a candidate sets up for themself, from their resume, academics and the job they want.
+    Same engine as a hiring interview: an introduction first, then the job's technical and behavioural topics."""
+    import time as _t
+    from . import practice as pr
+    ip = request.client.host if request.client else "?"
+    recent = [x for x in _PRACTICE_BY_IP.get(ip, []) if _t.time() - x < 3600]
+    if len(recent) >= 6:
+        raise HTTPException(429, "That's six practice interviews this hour. Take a break and try again later.")
+    try:
+        name = JoinIn(name=name).name
+    except ValueError:
+        raise HTTPException(422, "Please enter your name.")
+    role = " ".join(role.split())[:120]
+    if len(role) < 2:
+        raise HTTPException(422, "Tell us the role you're applying for.")
+    if language not in ("en-IN", "hi-IN"):
+        raise HTTPException(422, "Choose English or Hindi.")
+    if focus not in pr.FOCUS_HINT:
+        focus = "balanced"
+    minutes = max(8, min(25, int(minutes)))
+    try:
+        if file is not None and file.filename:
+            body = rz.extract_text(file.filename, await file.read(rz.MAX_BYTES + 1))
+        elif resume_text.strip():
+            body = rz.extract_text("pasted.txt", resume_text.encode("utf-8"))
+        else:
+            raise HTTPException(422, "Add your resume, as a file or pasted text.")
+    except rz.ResumeError as e:
+        raise HTTPException(400, str(e))
+    academics = {"degree": degree, "institution": institution, "year": year, "score": score, "coursework": coursework, "achievements": achievements}
+    academics = {k: " ".join(v.split())[:300] for k, v in academics.items() if v and v.strip()}
+    _PRACTICE_BY_IP[ip] = recent + [_t.time()]
+    llm = get_deps().llm
+    job_text = job_text.strip()[:12000]
+    crit, plan = await pr.build_practice(llm, role, job_text, language, minutes, focus, academics)
+    facts = "\n".join(l.strip() for l in job_text.splitlines() if 20 <= len(l.strip()) <= 200)[:3000]
+    iv = models.Interview(slug=secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")[:8], title=role, job_description=job_text,
+                          language=language, duration_min=minutes, criteria=crit, plan=plan, role_facts=facts, resume_mode="required",
+                          kind="practice", is_open=False)
+    resume = (body + "\n\n" + pr.academics_text(academics)).strip()
+    async with db.session() as s:
+        s.add(iv)
+        await s.flush()
+        sess = models.Session(interview_id=iv.id, candidate_name=name, academics=academics, resume_text=resume, resume_status="reading")
+        s.add(sess)
+        await s.commit()
+        sid, token = sess.id, sess.token
+    t = asyncio.create_task(_process_resume(sid))
+    _resume_jobs.add(t)
+    t.add_done_callback(_resume_jobs.discard)
+    return {"token": token, "criteria": [c["name"] for c in crit], "questions": len(plan)}
+
+
 class PrefsIn(BaseModel):
     accommodation: bool | None = None   # more time to answer, longer pauses, never talked over
     human: bool | None = None           # would rather speak with a person
@@ -555,17 +631,20 @@ async def api_hear(token: str, request: Request):
 
 @app.post("/api/s/{token}/consent")
 async def api_consent(token: str, body: ConsentIn):
-    if not body.agree or body.version != CONSENT_VERSION:
+    if not body.agree:
         raise HTTPException(400, "consent must be given to the current text")
     async with db.session() as s:
         sess = (await s.execute(select(models.Session).where(models.Session.token == token)
                                 .options(selectinload(models.Session.interview)))).scalar_one_or_none()
         if not sess:
             raise HTTPException(404)
+        version = consent_version(sess.interview.kind == "practice")
+        if body.version != version:
+            raise HTTPException(400, "consent must be given to the current text")
         if (sess.interview.resume_mode or "optional") == "required" and not sess.resume_text:
             raise HTTPException(409, "This interview asks for a resume first.")
         if sess.consent_at is None:
-            sess.consent_at, sess.consent_text_version = dt.datetime.now(dt.timezone.utc), CONSENT_VERSION
+            sess.consent_at, sess.consent_text_version = dt.datetime.now(dt.timezone.utc), version
             if sess.status == "created":
                 sess.status = "consented"
             await s.commit()
@@ -607,6 +686,26 @@ async def api_receipt(token: str):
                            for q in (sess.agent_state or {}).get("candidate_questions", [])],
         "transcript": [{"role": "you" if t.role == "candidate" else "Maya", "text": (t.spoken_text if t.interrupted else t.text) if t.role == "ai" else t.text}
                        for t in turns if t.text],
+        "practice": _practice_report(sess, ev, turns) if (sess.interview.kind or "") == "practice" and sess.status != "withdrawn" else None,
+    }
+
+
+def _practice_report(sess: models.Session, ev, turns: list) -> dict:
+    """A practice run shows the candidate everything: the scores a recruiter would see, which of their own talking
+    points they made, and how they spoke, each turned into a next step."""
+    from . import practice as pr
+    lang = sess.interview.language
+    answers = [t.text for t in turns if t.role == "candidate" and t.text]
+    points = pr.talking_points(sess.resume_profile or {}, sess.academics or {}, sess.interview.job_description or "", answers)
+    d = pr.delivery(turns, lang)
+    r = (ev.result if ev and ev.status == "done" else None) or {}
+    return {
+        "status": "ready" if r else ("scoring" if sess.status in ("completed", "abandoned") else "after the interview"),
+        "overall": r.get("overall"), "recommendation": r.get("recommendation"), "reason": r.get("reason", ""),
+        "criteria": [{"name": c["name"], "score": c.get("score"), "status": c.get("status"), "note": candidate_note(c.get("rationale", "")),
+                      "stronger": candidate_note(c.get("missing", "")), "your_words": next((e["quote"] for e in c.get("evidence", []) if e.get("verified")), "")}
+                     for c in r.get("criteria", [])],
+        "talking_points": points, "delivery": d, "tips": pr.tips(d, points, lang),
     }
 
 

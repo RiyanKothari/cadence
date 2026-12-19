@@ -121,7 +121,8 @@ async def build_plan(llm: LLM, title: str, jd: str, language: str, duration_min:
 def topic_order(plan: list[dict], criteria: list[dict]) -> list[str]:
     """Must-haves first, then by weight, so a time squeeze drops the least important topic, never a must-have."""
     cmap = {c["id"]: c for c in criteria}
-    return [p["id"] for p in sorted(plan, key=lambda p: (not cmap[p["criterion_id"]]["must_have"], -cmap[p["criterion_id"]]["weight"]))]
+    # An introduction, when there is one, always comes first: it is how the conversation starts.
+    return [p["id"] for p in sorted(plan, key=lambda p: (not p.get("intro"), not cmap[p["criterion_id"]]["must_have"], -cmap[p["criterion_id"]]["weight"]))]
 
 
 def next_topic(state: dict, plan: list[dict], remaining_s: float) -> dict | None:

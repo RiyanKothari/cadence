@@ -54,7 +54,7 @@ export default function Receipt({ token }: { token: string }) {
           <tr><td>Interview length</td><td>{r.minutes} min · {r.topics_covered} of {r.topics} topics</td></tr>
           <tr><td>Your answers</td><td>{r.answers} · voice kept for {r.audio_kept}</td></tr>
           <tr><td>Voice recordings deleted on</td><td>{r.audio_deleted_on || "–"}</td></tr>
-          <tr><td>Review</td><td>{r.review === "decided" ? "Decided by a person" : "With the hiring team. A person decides, not the AI."}</td></tr>
+          {!r.practice && <tr><td>Review</td><td>{r.review === "decided" ? "Decided by a person" : "With the hiring team. A person decides, not the AI."}</td></tr>}
           {r.human_requested && <tr><td>Human interview</td><td>Requested. The hiring team has been told.</td></tr>}
           {r.your_questions?.map((q: any, i: number) => (
             <tr key={`q${i}`}><td>You asked</td><td>&ldquo;{q.q}&rdquo;<div className="dim">{q.answered ? `Answered: ${q.answer}` : "Passed to the hiring team to answer"}</div></td></tr>

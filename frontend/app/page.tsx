@@ -36,6 +36,7 @@ export default function Home() {
         <nav className="row" style={{ gap: 6 }}>
           <Link className="btn ghost sm" href="/architecture">How it works</Link>
           <Link className="btn ghost sm" href="/audit">Self-audit</Link>
+          <Link className="btn sm ghost" href="/practice">Practise</Link>
           <Link className="btn sm" href="/recruiter">Hiring team</Link>
         </nav>
       </header>
@@ -49,6 +50,7 @@ export default function Home() {
           </p>
           <div className="row wrapflex" style={{ marginTop: 26 }}>
             <Link href="/recruiter" className="btn primary lg">Set up an interview</Link>
+            <Link href="/practice" className="btn lg">Practise for a job</Link>
             <Link href="/architecture" className="btn lg">See how it is built</Link>
           </div>
         </section>

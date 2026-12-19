@@ -179,6 +179,8 @@ def choose_anchors(plan: list[dict], criteria: list[dict], projects: list[dict])
     for item in plan:
         if not projects:
             break
+        if item.get("intro"):
+            continue                       # the introduction is about the whole person, not one project
         c = crit.get(item["criterion_id"], {})
         want = _words(" ".join([c.get("name", ""), c.get("description", ""), item.get("question", "")] + list(item.get("probe_hints") or [])))
         def score(i):
