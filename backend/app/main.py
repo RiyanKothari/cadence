@@ -395,9 +395,9 @@ async def api_session_public(token: str):
     if not sess:
         raise HTTPException(404)
     iv = sess.interview
-    return {"status": sess.status, "name": sess.candidate_name, "title": iv.title, "duration_min": iv.duration_min, "language": iv.language,
+    return {"status": sess.status, "end_reason": sess.end_reason or "", "name": sess.candidate_name, "title": iv.title, "duration_min": iv.duration_min, "language": iv.language,
             "consented": sess.consent_at is not None, "consent": {"version": CONSENT_VERSION, "text": consent_text()},
-            "remaining_s": max(0, round(iv.duration_min * 60 - sess.elapsed_s)),
+            "remaining_s": max(0, round(iv.duration_min * 60 * (1.25 if sess.accommodation else 1) - sess.elapsed_s)),   # same budget the runtime uses
             # Candidates want to know what is being measured. Names and descriptions only: never weights or anchors.
             "assessed_on": [{"name": c["name"], "description": c.get("description", "")} for c in iv.criteria],
             "accommodation": bool(sess.accommodation), "human_requested": sess.human_requested_at is not None,

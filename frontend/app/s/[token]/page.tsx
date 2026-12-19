@@ -113,7 +113,7 @@ export default function Room() {
       level: (m, a) => (levels.current = { mic: m, ai: a }),
       notice: (text, level) => { setNote({ text, level }); setTimeout(() => setNote(null), 6000); },
       latency: (ms) => setLat((l) => [...l.slice(-19), ms]),
-      ended: () => setTimeout(() => setStage("done"), 1200),
+      ended: () => setTimeout(() => { api(`/api/s/${token}`).then(setS).catch(() => {}); setStage("done"); }, 1200),
     });
     client.current = c;
     try { await c.start(); } catch { setMicErr("Could not open the microphone."); }
@@ -237,8 +237,16 @@ export default function Room() {
     return (
       <main className="narrow fade-in" style={{ paddingTop: "8vh", paddingBottom: 64 }}>
         <Brand />
-        <h1 style={{ fontSize: 40, margin: "28px 0 10px" }}>Thank you{first ? `, ${first}` : ""}.</h1>
-        <p>Your interview is complete. A person on the hiring team reviews every conversation; the outcome will appear on this page.</p>
+        <h1 style={{ fontSize: 40, margin: "28px 0 10px" }}>{s?.status === "withdrawn" ? "Your consent is withdrawn." : `Thank you${first ? `, ${first}` : ""}.`}</h1>
+        <p>{s?.status === "withdrawn"
+          ? "Your recording and transcript are deleted. The hiring team sees only that an interview took place and was withdrawn."
+          : s?.end_reason === "disconnected"
+            ? "We lost the connection for more than ten minutes, so the interview was closed with what you had covered. The hiring team can see that it ended this way, and topics you didn't reach are not counted against you. If you'd like to finish, ask them for a new link."
+            : s?.end_reason === "no_response"
+              ? "We didn't hear anything for a while, so the interview was closed. The hiring team can see that it ended this way. If something went wrong with your microphone, ask them for a new link."
+              : s?.end_reason === "candidate_ended"
+                ? "You ended the interview early. That's fine: a person on the hiring team reviews what you covered, and the outcome will appear on this page."
+                : "Your interview is complete. A person on the hiring team reviews every conversation; the outcome will appear on this page."}</p>
         <Receipt token={token} />
       </main>
     );

@@ -83,6 +83,7 @@ async def test_consent_page_says_what_is_measured_and_accepts_accommodation(serv
         assert info["assessed_on"] and all(set(c) == {"name", "description"} for c in info["assessed_on"])
         await h.post(f"/api/s/{tok}/prefs", json={"accommodation": True})
         await h.post(f"/api/s/{tok}/consent", json={"agree": True, "version": info["consent"]["version"]})
+        assert (await h.get(f"/api/s/{tok}")).json()["remaining_s"] == 10 * 60 * 1.25   # the page shows the time the candidate really has
     c = Cand(server, tok)
     await c.connect()
     await c.wait(lambda: c.of("ready"))

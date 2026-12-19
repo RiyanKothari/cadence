@@ -79,7 +79,7 @@ export default function Review() {
               <h1 style={{ fontSize: 38 }}>{s.name}</h1>
               <div className="row small muted wrapflex" style={{ marginTop: 6 }}>
                 <span>{d.interview.title}</span>·<span>{new Date(s.created_at).toLocaleDateString()}</span>·
-                <span>{fmtTime(q.interview_s)} of {fmtTime(q.budget_s)}</span>·<span>{q.topics_covered}/{q.topics_total} topics</span>
+                <span>{fmtTime(q.interview_s)} of {fmtTime(q.budget_s)}{q.extra_time ? " (extra time, at the candidate's request)" : ""}</span>·<span>{q.topics_covered}/{q.topics_total} topics</span>
                 {s.consent_at && <>·<span title={`consent text ${s.consent_version}`}>consented {new Date(s.consent_at).toLocaleTimeString()}</span></>}
                 {s.flags?.length > 0 && <span className="pill bad">integrity flag: tried to instruct the interviewer</span>}
               </div>

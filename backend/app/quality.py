@@ -40,7 +40,7 @@ async def session_quality(sid: str) -> dict:
     cw = sum(len(t.text.split()) for t in cand)
     aw = sum(len(t.text.split()) for t in ai)
     st = sess.agent_state or {}
-    budget = iv.duration_min * 60
+    budget = iv.duration_min * 60 * (1.25 if sess.accommodation else 1)   # the same budget the runtime gave this candidate
     return {
         **summarize(list(metrics)),
         "interview_s": round(sess.elapsed_s), "budget_s": budget, "time_used_pct": round(100 * sess.elapsed_s / budget) if budget else None,
@@ -49,5 +49,5 @@ async def session_quality(sid: str) -> dict:
         "interrupted_ai_turns": sum(1 for t in ai if t.interrupted), "interruptions": st.get("interruptions", 0),
         "reconnects": sess.reconnects, "nudges": sum(1 for t in ai if t.act == "nudge"),
         "topics_covered": len(st.get("covered", [])), "topics_skipped": len(st.get("skipped", [])), "topics_total": len(iv.plan),
-        "end_reason": sess.end_reason,
+        "end_reason": sess.end_reason, "extra_time": bool(sess.accommodation),
     }
