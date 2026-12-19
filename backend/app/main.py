@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import selectinload
 
-from . import db, models
+from . import integrity, db, models
 from .agent.plan import build_plan, normalize_criteria, suggest_criteria
 from .config import get_settings
 from .deps import get_deps
@@ -26,12 +26,13 @@ from .providers.audio import pcm_to_wav
 from .quality import pct, session_quality, summarize
 from .voice.runtime import LiveSession
 
-CONSENT_VERSION = "2026-12-c"
+CONSENT_VERSION = "2026-12-d"
 CONSENT_TEXT = [
     "You are about to speak with Maya, an AI interviewer. You are not speaking with a person.",
     "Your voice will be recorded and turned into text. Both are used only to evaluate you for this role.",
     "If you added a resume, it is used only to choose which of your projects the questions are about. Your scores come from what you say, not from the resume.",
     "The AI does not make the hiring decision: a member of the hiring team reviews the conversation and decides.",
+    "To keep things fair for everyone, we note if this tab is left during the interview and if an answer sounds read out. These notes go to a person; they never change a score.",
     "You can stop at any time. You can ask Maya to repeat or rephrase a question.",
     "Afterwards you can see what was recorded about you, and withdraw your consent: that deletes your recording and transcript.",
     "Voice recordings are deleted automatically {days} days after the interview.",
@@ -39,6 +40,8 @@ CONSENT_TEXT = [
 
 
 PRACTICE_LINES = {
+    "To keep things fair for everyone, we note if this tab is left during the interview and if an answer sounds read out. These notes go to a person; they never change a score.":
+        "Like a real interview, we note if this tab is left and if an answer sounds read out. The notes are only in your report; they never change a score.",
     "Your voice will be recorded and turned into text. Both are used only to evaluate you for this role.":
         "Your voice will be recorded and turned into text, only to give you feedback on this practice run.",
     "The AI does not make the hiring decision: a member of the hiring team reviews the conversation and decides.":
@@ -274,7 +277,9 @@ async def api_review(sid: str):
                 "human_requested_at": sess.human_requested_at.isoformat() if sess.human_requested_at else None,
                 "candidate_questions": (sess.agent_state or {}).get("candidate_questions", []),
                 "resume_profile": sess.resume_profile or None, "resume_status": sess.resume_status or "",
-                "tailored": (sess.agent_state or {}).get("tailored", {})}
+                "tailored": (sess.agent_state or {}).get("tailored", {}),
+                "language": session_lang(sess), "languages_known": sess.languages_known or [],
+                "integrity": integrity.analyze(sess.turns, sess.agent_state or {}, sess.integrity_flags or [])}
         interview = {"id": iv.id, "title": iv.title, "criteria": iv.criteria, "plan": iv.plan, "language": iv.language, "duration_min": iv.duration_min}
         evaluation = {"status": ev.status, "result": ev.result, "decision": ev.decision, "note": ev.decision_note,
                       "candidate_message": ev.candidate_message, "share_feedback": ev.share_feedback,

@@ -363,6 +363,7 @@ class LiveSession:
                 self.pb.played_ms = self.pb.sent_ms
             if m.get("utt") != "filler":
                 self.play_cursor = 0.0
+                self.ai_finished_at = _now()          # when the candidate actually heard the end of Maya's line
             self.last_voice_at = _now()
             if self.close_after_play:
                 await self.finish("completed")
@@ -372,8 +373,31 @@ class LiveSession:
             await self.interrupt("client")
         elif t == "end":
             await self.finish("candidate_ended")
+        elif t == "integrity" and m.get("kind") in ("tab_away", "fullscreen_exit"):
+            ev = self.st.setdefault("integrity_events", [])
+            if len(ev) < 100:
+                ev.append({"kind": m["kind"], "ms": max(0, min(int(m.get("ms") or 0), 3_600_000)), "at_s": round(self.elapsed, 1)})
         elif t == "ping":
             await self.send({"t": "pong", "ts": m.get("ts")})
+
+    def _integrity_meta(self, turn_id: str, text: str, end_at: float, speech_ms: int) -> None:
+        """How soon the answer began after Maya finished, kept for the integrity notes; and Maya's live check."""
+        from ..integrity import looks_read
+        ref = max(self.play_cursor or 0.0, getattr(self, "ai_finished_at", 0.0))
+        lead = round((end_at - speech_ms / 1000) - ref, 2) if ref else None
+        meta = self.st.setdefault("answer_meta", {})
+        meta[turn_id] = {"lead_s": lead, "words": len(text.split())}
+        if len(meta) > 80:
+            meta.pop(next(iter(meta)))
+        ow = self.st.get("own_words")
+        if ow and ow.get("pending"):
+            # The answer to "in your own words": does it keep the substance, in their words, with some detail?
+            orig = set(re.findall(r"[a-z]{4,}|[\u0900-\u097F]{3,}", ow.get("original", "").lower()))
+            now = set(re.findall(r"[a-z]{4,}|[\u0900-\u097F]{3,}", text.lower()))
+            ok = len(text.split()) >= 15 and len(orig & now) >= 2 and not looks_read(text, lead)
+            ow.update(pending=False, result="ok" if ok else "weak", answer_turn=turn_id)
+        elif not ow and looks_read(text, lead) and self.st.get("current"):
+            self.st["own_words"] = {"pending": True, "queued": True, "at_s": round(self.elapsed, 1), "turn_id": turn_id, "original": text[:600]}
 
     def ai_playing(self) -> bool:
         return _now() < self.play_cursor
@@ -549,6 +573,7 @@ class LiveSession:
             turn_id = inf["turn_id"]
             self.last_cand = {"id": turn_id, "text": text, "pcm": pcm}
             self.nudges_q = 0
+            self._integrity_meta(turn_id, text, end_at, speech_ms)
             if BACKCHANNEL.match(text) and self.last_pb and self.last_pb.remainder():
                 await self.update_turn(turn_id, assessment={"backchannel": True, "reason": "a backchannel while Maya spoke; she finished her sentence"})
                 self.inflight = None
@@ -656,6 +681,13 @@ class LiveSession:
         sents = render(d, lang=lang, name=self.name, minutes=self.interview["duration_min"], seq=self.seq,
                        simple=self._plan_item(d.topic_id or self.st.get("current")).get("simple", ""), ended_by=self._ended_by(d),
                        practice=bool(self.interview.get("practice")))
+        ow = self.st.get("own_words") or {}
+        if ow.get("queued") and d.act in ("probe", "readback"):
+            from ..agent.script import own_words_line
+            sents = [own_words_line(lang)]          # once per interview: the follow-up becomes "in your own words"
+            ow["queued"] = False
+        elif ow.get("queued") and d.act not in ("probe", "readback"):
+            ow.update(queued=False, pending=False, result="not asked")
         norm = lambda x: re.sub(r"\W+", " ", (x or "").lower()).strip()
         if d.act == "probe" and sents and norm(sents[-1]) and norm(sents[-1]) in norm(self.last_ai_text or ""):
             # The same follow-up twice in a row: the candidate already heard it and did not have more to say to it.

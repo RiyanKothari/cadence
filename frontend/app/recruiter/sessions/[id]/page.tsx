@@ -215,6 +215,20 @@ export default function Review() {
             </div>
 
             <div className="stack">
+              <div className="card stack" aria-label="Integrity notes">
+                <div className="row between"><h3>Integrity notes</h3><span className="small dim">{s.integrity?.length ? `${s.integrity.length} to look at` : "none"}</span></div>
+                {!s.integrity?.length && <p className="small" style={{ margin: 0 }}>Nothing unusual: the tab stayed open, no answer sounded read out, and the facts held together.</p>}
+                {s.integrity?.map((x: any, i: number) => (
+                  <div key={i} className="small" style={{ padding: "8px 0", borderTop: i ? "1px solid var(--line)" : undefined }}>
+                    <span className={`pill ${x.level === "notice" ? "review" : ""}`} style={{ marginRight: 8 }}>{({ tab_away: "left the tab", read_aloud: "sounded read", scripted_style: "scripted phrasing", depth_drop: "depth drop", own_words: "own-words check", inconsistency: "facts changed", instruction: "tried to instruct" } as any)[x.kind] || x.kind}</span>
+                    {x.text}
+                    {x.turn_id && <button className="btn sm ghost" style={{ marginLeft: 6 }} onClick={() => jump(x.turn_id)}>Find it</button>}
+                    <div className="dim" style={{ marginTop: 2 }}>Could also be: {x.innocent}</div>
+                  </div>
+                ))}
+                <p className="small dim" style={{ margin: 0 }}>Notes for a person to weigh. None of them changes a score or the recommendation; the candidate was told they are taken.</p>
+                {s.languages_known?.length > 0 && <p className="small dim" style={{ margin: 0 }}>Interviewed in {s.language === "hi-IN" ? "Hindi" : "English"}; comfortable in {s.languages_known.map((l: string) => (l === "hi-IN" ? "Hindi" : l === "en-IN" ? "English" : l)).join(", ")}.</p>}
+              </div>
               <div className="card stack">
                 {s.candidate_questions?.length > 0 && (<>
                   <h3>The candidate asked</h3>

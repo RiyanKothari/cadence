@@ -147,6 +147,12 @@ def whole_words(fragment: str, source: str) -> str:
     return source[i:end]
 
 
+def own_words_line(lang: str) -> str:
+    """Maya's live check on an answer that sounded read: never an accusation, just the most natural follow-up there is."""
+    return ("मुझे यह अपने शब्दों में, थोड़ा सरल करके बताइए, जैसे किसी नए साथी को समझा रहे हों: सबसे अहम बात क्या थी?" if lang == "hi-IN"
+            else "Say that to me in your own words, more simply, as if you were explaining it to a new teammate: what was the one thing that mattered most?")
+
+
 def tidy_question(q: str) -> str:
     """Small grammar repairs a model makes in English questions: 'Tell about a time' becomes 'Tell me about a time'."""
     q = " ".join((q or "").split())

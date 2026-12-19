@@ -63,6 +63,22 @@ export class VoiceClient {
     this.loop();
     this.connect();
     this.playedTimer = setInterval(() => this.reportPlayed(), 300);
+    document.addEventListener("visibilitychange", this.onVisibility);
+    window.addEventListener("blur", this.onBlur);
+    window.addEventListener("focus", this.onFocus);
+  }
+
+  // Leaving the interview tab is noted (when, for how long) for a person to look at; it never changes a score.
+  private awayAt = 0;
+  private onVisibility = () => { if (document.hidden) this.markAway(); else this.markBack(); };
+  private onBlur = () => this.markAway();
+  private onFocus = () => this.markBack();
+  private markAway() { if (!this.awayAt && !this.stopped) this.awayAt = performance.now(); }
+  private markBack() {
+    if (!this.awayAt) return;
+    const ms = Math.round(performance.now() - this.awayAt);
+    this.awayAt = 0;
+    if (ms >= 1500) this.send({ t: "integrity", kind: "tab_away", ms });
   }
 
   private setPhase(p: Phase) {
@@ -272,6 +288,9 @@ export class VoiceClient {
 
   stop(close = true) {
     this.stopped = true;
+    document.removeEventListener("visibilitychange", this.onVisibility);
+    window.removeEventListener("blur", this.onBlur);
+    window.removeEventListener("focus", this.onFocus);
     clearInterval(this.playedTimer);
     cancelAnimationFrame(this.rafId);
     if (close) this.ws?.close();
