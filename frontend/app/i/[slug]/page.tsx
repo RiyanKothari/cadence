@@ -27,8 +27,8 @@ export default function Join() {
       localStorage.setItem(`cadence:join:${slug}`, token);
       if ((info?.resume_mode || "optional") === "off") router.push(`/s/${token}`);
       else { setPending(token); setBusy(false); }
-    } catch {
-      setErr("Could not start. Please try again.");
+    } catch (e: any) {
+      setErr(e?.status === 422 ? (e.message || "Please enter your name.") : "Could not start. Please try again.");
       setBusy(false);
     }
   }

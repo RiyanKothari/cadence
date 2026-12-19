@@ -281,9 +281,12 @@ class LiveSession:
                     await self.on_audio(msg["bytes"])
                 elif msg.get("text") is not None:
                     try:
-                        await self.on_text(json.loads(msg["text"]))
-                    except (ValueError, TypeError, KeyError):
-                        self.d.counters["bad_messages"] += 1
+                        m = json.loads(msg["text"])
+                        if not isinstance(m, dict):
+                            raise TypeError("not an object")
+                        await self.on_text(m)
+                    except (ValueError, TypeError, KeyError, AttributeError):
+                        self.d.counters["bad_messages"] += 1   # a stray message never ends a live interview
         except (WebSocketDisconnect, RuntimeError):
             pass
         except Exception:

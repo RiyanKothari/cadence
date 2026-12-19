@@ -121,3 +121,14 @@ async def test_a_statement_at_question_time_is_not_logged_as_a_question():
     assert d.assessment.get("statement") and not st.get("candidate_questions")
     d = Brain._qa(st, "Is the role hybrid or remote?", "The role is hybrid.")
     assert not d.assessment.get("statement") and st["candidate_questions"][0]["answered"]
+
+
+async def test_a_name_must_be_a_name(server):
+    import httpx
+    async with httpx.AsyncClient(base_url=f"http://{server}") as h:
+        iv = (await h.post("/api/interviews", json={"title": "Backend Engineer", "duration_min": 10})).json()
+        for bad in ["   ", "1234", "<>"]:
+            assert (await h.post(f"/api/join/{iv['slug']}", json={"name": bad})).status_code == 422
+        for good, kept in [("  Asha   Rao ", "Asha Rao"), ("आशा राव", "आशा राव"), ("D'Souza-Pinto", "D'Souza-Pinto"), ("<b>Asha</b>", "Asha")]:
+            tok = (await h.post(f"/api/join/{iv['slug']}", json={"name": good})).json()["token"]
+            assert (await h.get(f"/api/s/{tok}")).json()["name"].startswith(kept.split()[0])

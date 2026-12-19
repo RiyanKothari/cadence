@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import contextlib
 import datetime as dt
 import secrets
@@ -9,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import selectinload
 
@@ -335,6 +336,17 @@ async def api_ops():
 # --------------------------------------------------------------------------------------------- candidate
 class JoinIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+
+    @field_validator("name")
+    @classmethod
+    def _real_name(cls, v: str) -> str:
+        # The name is shown to the hiring team and Maya says the first word of it aloud: keep letters, spaces and the
+        # punctuation names use, and require at least one letter in any script.
+        v = re.sub(r"<[^>]*>", " ", v)
+        v = " ".join(re.sub(r"[<>{}\[\]\\/|`~^*_=+@#$%&;:\"]", " ", v).split())
+        if not re.search(r"[^\W\d_]", v):
+            raise ValueError("Please enter your name.")
+        return v[:80]
 
 
 @app.get("/api/join/{slug}")

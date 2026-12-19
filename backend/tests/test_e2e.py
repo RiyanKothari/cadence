@@ -200,3 +200,15 @@ async def test_candidate_receipt_and_withdrawal(server):
     await c.connect()
     await c.wait(lambda: c.of("ended"), 5)
     assert c.of("ended")[0]["reason"] == "already_complete" and not c.of("ai_start")
+
+
+async def test_odd_client_messages_do_not_end_the_interview(server):
+    iv, tok = await make_interview(server)
+    c = Cand(server, tok)
+    await c.connect()
+    await c.wait_ai_done(1)
+    for junk in ["5", "[1,2]", "null", '"text"', "{not json", '{"t":"played","utt":null,"ms":"abc"}', '{"t":7}']:
+        await c.ws.send(junk)
+    await c.ws.send('{"t":"ping","ts":1}')
+    await c.wait(lambda: c.of("pong"))
+    await c.close()
