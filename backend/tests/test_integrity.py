@@ -58,3 +58,42 @@ async def test_an_answer_that_sounds_read_gets_an_own_words_follow_up(server):
         kinds = [x["kind"] for x in (await h.get(f"/api/sessions/{sid}/review")).json()["session"]["integrity"]]
     assert "read_aloud" in kinds, (start["act"], said, kinds)
     await c.close()
+
+
+def test_proctoring_events_become_notes_with_thresholds():
+    from app.integrity import proctor_notes, timeline
+    st = {"integrity_events": [{"kind": "looking_down", "ms": 3000, "at_s": 30}, {"kind": "looking_down", "ms": 9000, "at_s": 95},
+                               {"kind": "phone_seen", "at_s": 96}, {"kind": "looking_away", "ms": 3600, "at_s": 120},
+                               {"kind": "virtual_camera", "detail": "OBS Virtual Camera", "at_s": 0}],
+          "camera_stats": {"face_pct": 66, "attention_pct": 80}}
+    notes = {n["kind"]: n for n in proctor_notes(st)}
+    assert notes["looking_down"]["level"] == "notice" and "12 s in all" in notes["looking_down"]["text"]
+    assert notes["looking_away"]["level"] == "info"                     # one short look away is not a pattern
+    assert notes["phone_seen"]["level"] == "notice" and "OBS" in notes["virtual_camera"]["text"]
+    assert notes["attention"]["level"] == "notice"
+    assert [e["kind"] for e in timeline(st)["events"]][:2] == ["virtual_camera", "looking_down"]
+
+
+async def test_camera_proctoring_is_disclosed_and_events_reach_the_review(server):
+    async with httpx.AsyncClient(base_url=f"http://{server}", timeout=30) as h:
+        iv = (await h.post("/api/interviews", json={"title": "Backend Engineer", "duration_min": 10, "languages": ["en-IN"]})).json()
+        assert iv["proctoring"] == "camera"
+        tok = (await h.post(f"/api/join/{iv['slug']}", json={"name": "Asha"})).json()["token"]
+        info = (await h.get(f"/api/s/{tok}")).json()
+        assert info["proctoring"] == "camera" and any("camera" in x for x in info["consent"]["text"])
+        assert (await h.post(f"/api/s/{tok}/consent", json={"agree": True, "version": info["consent"]["version"].replace("-camera", "")})).status_code == 400
+        await h.post(f"/api/s/{tok}/consent", json={"agree": True, "version": info["consent"]["version"]})
+    c = Cand(server, tok)
+    await c.connect()
+    await c.wait_ai_done(1)
+    for m in ('{"t":"integrity","kind":"phone_seen"}', '{"t":"integrity","kind":"looking_down","ms":7000}',
+              '{"t":"integrity","kind":"camera_stats","pct":91,"count":88}', '{"t":"integrity","kind":"looking_down","ms":"x"}'):
+        await c.ws.send(m)
+    await asyncio.sleep(6)
+    async with httpx.AsyncClient(base_url=f"http://{server}", timeout=30) as h:
+        sid = (await h.get(f"/api/interviews/{iv['id']}")).json()["sessions"][0]["id"]
+        rev = (await h.get(f"/api/sessions/{sid}/review")).json()["session"]
+    assert rev["proctoring"]["camera"]["face_pct"] == 91
+    assert {e["kind"] for e in rev["proctoring"]["events"]} == {"phone_seen", "looking_down"}
+    assert {"phone_seen", "looking_down"} <= {x["kind"] for x in rev["integrity"]}
+    await c.close()

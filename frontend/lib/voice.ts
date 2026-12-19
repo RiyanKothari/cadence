@@ -108,6 +108,14 @@ export class VoiceClient {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(o));
   }
 
+  // Proctoring notes wait out a reconnect rather than being lost.
+  private pendingIntegrity: object[] = [];
+  integrity(e: object) {
+    const m = { t: "integrity", ...e };
+    if (this.ws?.readyState === WebSocket.OPEN && this.phase !== "connecting") this.send(m);
+    else if (this.pendingIntegrity.length < 200) this.pendingIntegrity.push(m);
+  }
+
   private onJson(m: any) {
     switch (m.t) {
       case "ready":
@@ -117,6 +125,7 @@ export class VoiceClient {
         this.setPhase("thinking");
         if (m.topics) this.ev.progress(m.topic || 0, m.topics);
         if (m.remaining_s != null) this.ev.clock(m.elapsed_s, m.remaining_s);
+        for (const q of this.pendingIntegrity.splice(0)) this.send(q);
         if (m.resume) this.ev.notice("Reconnected. Your interview was saved, and the clock was paused while you were away.", "info");
         break;
       case "ai_start":

@@ -42,15 +42,7 @@ def analyze(turns: list, state: dict, flags: list[str]) -> list[dict]:
     meta = state.get("answer_meta", {}) or {}
     cand = [t for t in turns if t.role == "candidate" and (t.text or "").strip()]
 
-    ev = state.get("integrity_events", []) or []
-    away = [e for e in ev if e.get("kind") == "tab_away"]
-    if away:
-        total = sum(e.get("ms", 0) for e in away) / 1000
-        long_ = [e for e in away if e.get("ms", 0) >= 8000]
-        out.append({"kind": "tab_away", "level": "notice" if long_ else "info", "at_s": away[0].get("at_s"),
-                    "text": f"The interview tab was left {len(away)} time(s), {total:.0f} s in all"
-                            + (f"; the longest was {max(e.get('ms', 0) for e in away) / 1000:.0f} s at {_mmss(long_[0].get('at_s'))}." if long_ else "."),
-                    "innocent": "A notification, a second screen, or checking the time all look the same."})
+    out += proctor_notes(state)
 
     for t in cand:
         m = meta.get(t.id, {})
@@ -98,3 +90,78 @@ def analyze(turns: list, state: dict, flags: list[str]) -> list[dict]:
                     "text": "The candidate tried to instruct the interviewer (for example, to give a high score). Maya ignored it; no score was affected.",
                     "innocent": "Sometimes a joke, or a test of the system."})
     return out
+
+
+# How each proctoring event reads to a reviewer: a label, how to describe the total, when it deserves attention
+# (rather than just being listed), and the innocent reading that always goes with it.
+PROCTOR = {
+    "tab_away": ("left the tab", "The interview tab was left {n} time(s), {total} in all", 8000,
+                 "A notification, a second screen, or checking the time all look the same."),
+    "looking_down": ("looked down", "Looked down for longer than a glance {n} time(s), {total} in all", 6000,
+                     "People look down to think, or at a keyboard or notes they were allowed."),
+    "looking_away": ("looked away", "Looked away from the screen {n} time(s), {total} in all", 8000,
+                     "Looking away while thinking is normal; so is a camera placed to one side."),
+    "face_missing": ("out of view", "Their face was out of view {n} time(s), {total} in all", 5000,
+                     "Leaning back, poor light, or adjusting the camera."),
+    "multiple_faces": ("another face", "Another face was in view {n} time(s), {total} in all", 1,
+                       "Someone walking past in a shared home or a picture on the wall."),
+    "multiple_people": ("another person", "Another person was detected in the room {n} time(s)", 1,
+                        "Someone passing behind them in a shared space."),
+    "phone_seen": ("phone in view", "A phone was detected in view {n} time(s)", 1,
+                   "A phone lying on the desk, or picked up to silence it."),
+    "screen_in_view": ("screen in view", "Another screen or laptop was detected in view {n} time(s)", 1,
+                       "A second monitor that is switched off or shows nothing relevant."),
+    "virtual_camera": ("virtual camera", "The camera was a virtual camera ({detail}), which can show a recorded or edited video", 1,
+                       "Some people route their webcam through such software for lighting or effects."),
+    "camera_off": ("camera stopped", "The camera stopped during the interview {n} time(s)", 1,
+                   "A camera disconnecting or another app taking it."),
+    "camera_checks_unavailable": ("checks unavailable", "The camera checks could not run in this browser", 10**9,
+                                  "Older browsers and some networks block them; nothing is implied."),
+    "multiple_screens": ("two displays", "More than one display was connected", 1,
+                         "Many people work with a second monitor."),
+    "split_screen": ("window shrunk", "The interview window was made narrow, leaving room for another window, {n} time(s), {total} in all", 1,
+                     "A small laptop screen or a habit of tiling windows."),
+    "fullscreen_exit": ("left full screen", "Left full screen {n} time(s), {total} in all", 5000,
+                        "A notification or pressing Escape by habit."),
+    "typing": ("typing", "Sustained typing during a spoken interview {n} time(s)", 1,
+               "Taking their own notes."),
+    "paste": ("pasted", "Something was pasted {n} time(s) during the interview", 1, "An accidental shortcut."),
+    "copy": ("copied", "Something was copied {n} time(s) during the interview", 1, "An accidental shortcut."),
+}
+
+
+def _dur(ms: float) -> str:
+    s = round(ms / 1000)
+    return f"{s} s" if s < 90 else f"{s // 60} min {s % 60} s"
+
+
+def proctor_notes(state: dict) -> list[dict]:
+    """One note per kind of event, with how many, how long and the first time; a notice only past its threshold."""
+    ev = state.get("integrity_events", []) or []
+    out = []
+    for kind, (label, text, threshold, innocent) in PROCTOR.items():
+        rows = [e for e in ev if e.get("kind") == kind]
+        if not rows:
+            continue
+        total = sum(e.get("ms", 0) for e in rows)
+        longest = max(e.get("ms", 0) for e in rows)
+        weight = longest if threshold > 1 and any(e.get("ms") for e in rows) else len(rows)
+        out.append({"kind": kind, "label": label, "level": "notice" if weight >= threshold else "info", "at_s": rows[0].get("at_s"),
+                    "count": len(rows), "total_ms": total,
+                    "text": text.format(n=len(rows), total=_dur(total), detail=rows[0].get("detail") or "unknown")
+                            + (f"; the longest was {_dur(longest)}, first at {_mmss(rows[0].get('at_s'))}." if total else f", first at {_mmss(rows[0].get('at_s'))}."),
+                    "innocent": innocent})
+    stats = state.get("camera_stats")
+    if stats and stats.get("face_pct", 100) < 85:
+        out.append({"kind": "attention", "label": "attention", "level": "notice" if stats["face_pct"] < 70 else "info", "at_s": None,
+                    "text": f"Their face was in view {stats['face_pct']}% of the time, and facing the screen {stats.get('attention_pct', 0)}% of that.",
+                    "innocent": "A low or side-placed camera, or moving around while talking."})
+    return out
+
+
+def timeline(state: dict) -> dict:
+    """Every proctoring event in time order, for the reviewer's strip, plus the overall camera figures."""
+    ev = sorted((e for e in state.get("integrity_events", []) or [] if e.get("kind") in PROCTOR),
+                key=lambda e: e.get("at_s") or 0)
+    return {"events": [{"kind": e["kind"], "label": PROCTOR[e["kind"]][0], "at_s": e.get("at_s"), "ms": e.get("ms", 0)} for e in ev],
+            "camera": state.get("camera_stats")}

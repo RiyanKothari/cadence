@@ -40,7 +40,8 @@ class Interview(Base):
     plan_i18n: Mapped[dict] = mapped_column(JSON, default=dict)
     kind: Mapped[str] = mapped_column(String(10), default="hiring")
     company: Mapped[str] = mapped_column(String(120), default="")
-    posted: Mapped[bool] = mapped_column(Boolean, default=False)     # listed on the candidate job board   # hiring | practice (set up by a candidate for themself)
+    posted: Mapped[bool] = mapped_column(Boolean, default=False)     # listed on the candidate job board
+    proctoring: Mapped[str] = mapped_column(String(10), default="camera")   # camera | basic (screen only) | off   # hiring | practice (set up by a candidate for themself)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     sessions: Mapped[list["Session"]] = relationship(back_populates="interview")
 

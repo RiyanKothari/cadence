@@ -10,6 +10,7 @@ import Receipt from "@/components/Receipt";
 import ResumeStep, { resumeDecided } from "@/components/ResumeStep";
 import PracticeReport from "@/components/PracticeReport";
 import LanguageStep from "@/components/LanguageStep";
+import { Proctor, type ProctorView } from "@/lib/proctor";
 
 type Stage = "loading" | "consent" | "check" | "live" | "done" | "error";
 
@@ -28,6 +29,9 @@ export default function Room() {
   const [mic, setMic] = useState(0);
   const [micErr, setMicErr] = useState("");
   const [micTry, setMicTry] = useState(0);
+  const proctor = useRef<Proctor | null>(null);
+  const [pv, setPv] = useState<ProctorView>({ ready: false, face: "loading", looking: true, warn: "", err: "", calibrated: false });
+  const [camTry, setCamTry] = useState(0);
   const [heard, setHeard] = useState<{ busy?: boolean; text?: string; err?: string; left?: number }>({});
   async function practice() {
     setHeard({ busy: true });
@@ -101,6 +105,21 @@ export default function Room() {
     return () => stopCheck.current?.();
   }, [stage, micTry]);
 
+  // Camera proctoring starts at the device check, so the candidate sees exactly what is watched before starting.
+  useEffect(() => {
+    if (stage !== "check" || s?.proctoring !== "camera") return;
+    const p = new Proctor(true, setPv);
+    proctor.current?.stop();
+    proctor.current = p;
+    setPv({ ready: false, face: "loading", looking: true, warn: "", err: "", calibrated: false });
+    const el = document.getElementById("selfview") as HTMLVideoElement | null;
+    if (el) p.start(el).catch(() => {});
+    return () => { if (proctor.current === p && stageRef.current !== "live") { p.stop(); proctor.current = null; } };
+  }, [stage, camTry, s?.proctoring]);
+  const stageRef = useRef(stage);
+  stageRef.current = stage;
+  useEffect(() => () => proctor.current?.stop(), []);
+
   useEffect(() => { scroller.current?.scrollTo({ top: 1e9, behavior: "smooth" }); }, [lines]);
 
   async function consent() {
@@ -127,9 +146,14 @@ export default function Room() {
       level: (m, a) => (levels.current = { mic: m, ai: a }),
       notice: (text, level) => { setNote({ text, level }); setTimeout(() => setNote(null), 6000); },
       latency: (ms) => setLat((l) => [...l.slice(-19), ms]),
-      ended: () => setTimeout(() => { api(`/api/s/${token}`).then(setS).catch(() => {}); setStage("done"); }, 1200),
+      ended: () => setTimeout(() => { proctor.current?.stop(); proctor.current = null; api(`/api/s/${token}`).then(setS).catch(() => {}); setStage("done"); }, 1200),
     });
     client.current = c;
+    if (!s.practice && s.proctoring !== "off") {
+      if (!proctor.current) { proctor.current = new Proctor(false, setPv); proctor.current.start(document.createElement("video")).catch(() => {}); }
+      proctor.current.connect((e) => c.integrity(e));
+      proctor.current.fullscreen();
+    }
     try { await c.start(); } catch { setMicErr("Could not open the microphone."); }
   }
 
@@ -170,7 +194,7 @@ export default function Room() {
         <Brand />
         <h1 style={{ fontSize: 40, margin: "28px 0 10px" }}>Hi {first}. Before we start: you&apos;ll be speaking with an AI.</h1>
         {s.practice && <div className="notice" style={{ marginBottom: 12 }}>This is a practice interview you set up yourself. No company sees it; the report afterwards is for you.</div>}
-        <p>{s.title} · about {s.duration_min} minutes · voice only, no camera.</p>
+        <p>{s.title} · about {s.duration_min} minutes · {s.proctoring === "camera" ? "voice, with your camera on (checked on your device, never recorded)." : "voice only, no camera."}</p>
 
         <ol style={{ margin: "22px 0 0", paddingLeft: 20, display: "grid", gap: 10 }}>
           {s.consent.text.map((t: string, i: number) => <li key={i} style={{ paddingLeft: 4 }}>{t}</li>)}
@@ -258,6 +282,22 @@ export default function Room() {
             </div>
           )}
         </div>
+        {s.proctoring === "camera" && (
+          <div className="panel row wrapflex" style={{ padding: 16, marginTop: 14, gap: 18, alignItems: "center" }}>
+            <video id="selfview" aria-label="Your camera" style={{ width: 200, height: 150, objectFit: "cover", borderRadius: 10, background: "#1F1D1A", transform: "scaleX(-1)" }} />
+            <div style={{ flex: 1, minWidth: 220 }}>
+              <b>Camera check</b>
+              <p className="small" role="status" style={{ margin: "6px 0 0", color: pv.err ? "var(--bad)" : pv.face === "ok" && pv.calibrated ? "var(--cand)" : "var(--ink2)", fontWeight: 600 }}>
+                {pv.err || (pv.face === "loading" ? "Starting the camera…" : pv.face === "off" ? "Camera on. The face checks could not load in this browser; the interview can still go ahead."
+                  : pv.face === "none" ? "We can't see your face yet. Sit facing the screen, in good light."
+                  : pv.face === "many" ? "We can see more than one person. The interview should be just you."
+                  : pv.calibrated ? "We can see you. You're all set." : "Look at the screen for a moment while we set up…")}
+              </p>
+              {pv.err && <button className="btn sm" style={{ marginTop: 8 }} onClick={() => setCamTry((n) => n + 1)}>Try again</button>}
+              <p className="small dim" style={{ margin: "8px 0 0" }}>Checked on your device; no video or picture is recorded or sent. Only notes like &ldquo;looked away for 5 s&rdquo; reach a person, never a score.</p>
+            </div>
+          </div>
+        )}
         <ul style={{ margin: "22px 0 0", paddingLeft: 20, display: "grid", gap: 8, color: "var(--ink2)" }}>
           <li>Headphones help Maya hear you rather than herself.</li>
           <li>Interrupt her any time: just start talking.</li>
@@ -266,7 +306,7 @@ export default function Room() {
           {s.accommodation && <li>You asked for more time: Maya will wait longer before replying.</li>}
         </ul>
         <div className="row wrapflex" style={{ marginTop: 24 }}>
-          <button className="btn primary lg" onClick={begin} disabled={!!micErr}>{s.status === "live" ? "Resume the interview" : "Start the interview"}</button>
+          <button className="btn primary lg" onClick={begin} disabled={!!micErr || (s.proctoring === "camera" && !(pv.ready && pv.face !== "loading"))}>{s.status === "live" ? "Resume the interview" : "Start the interview"}</button>
           <span className="small dim">{s.title} · {s.duration_min} minutes</span>
         </div>
       </main>
@@ -335,8 +375,15 @@ export default function Room() {
           {!lines.length && <p className="dim" style={{ fontSize: 18 }}>Maya will start in a moment.</p>}
         </div>
         {note && <div className={`notice ${note.level === "warn" ? "warn" : ""}`} style={{ marginTop: 16 }} role="status">{note.text}</div>}
+        {pv.warn && <div className="notice warn" style={{ marginTop: 12 }} role="alert">{pv.warn}{pv.warn.startsWith("You left full screen") && <button className="btn sm" style={{ marginLeft: 10 }} onClick={() => proctor.current?.fullscreen()}>Return to full screen</button>}</div>}
       </section>
 
+      {s.proctoring === "camera" && proctor.current && (
+        <div style={{ position: "fixed", right: 18, top: 70, zIndex: 5, textAlign: "right" }}>
+          <video ref={(el) => proctor.current?.rebind(el)} aria-label="Your camera" style={{ width: 132, height: 99, objectFit: "cover", borderRadius: 10, background: "#1F1D1A", transform: "scaleX(-1)", border: `2px solid ${pv.face === "ok" ? "var(--line)" : "var(--amber)"}` }} />
+          <div className="small dim">camera checks on this device</div>
+        </div>
+      )}
       <footer className="wrap" style={{ width: "100%", paddingBottom: 22 }}>
         {budget > 0 && (
           <div style={{ marginBottom: 14 }}>

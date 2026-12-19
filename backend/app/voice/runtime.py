@@ -41,6 +41,11 @@ def _now() -> float:
     return time.monotonic()
 
 
+PROCTOR_KINDS = {"tab_away", "fullscreen_exit", "face_missing", "multiple_faces", "multiple_people", "looking_down", "looking_away",
+                 "phone_seen", "screen_in_view", "virtual_camera", "camera_off", "camera_checks_unavailable", "multiple_screens",
+                 "split_screen", "typing", "paste", "copy", "camera_stats"}
+
+
 class Playback:
     """What the interviewer has sent to the candidate in one utterance, and how much of it was actually heard."""
 
@@ -373,10 +378,15 @@ class LiveSession:
             await self.interrupt("client")
         elif t == "end":
             await self.finish("candidate_ended")
-        elif t == "integrity" and m.get("kind") in ("tab_away", "fullscreen_exit"):
-            ev = self.st.setdefault("integrity_events", [])
-            if len(ev) < 100:
-                ev.append({"kind": m["kind"], "ms": max(0, min(int(m.get("ms") or 0), 3_600_000)), "at_s": round(self.elapsed, 1)})
+        elif t == "integrity" and m.get("kind") in PROCTOR_KINDS:
+            num = lambda k, hi: max(0, min(int(m.get(k) or 0) if isinstance(m.get(k), (int, float)) else 0, hi))
+            if m["kind"] == "camera_stats":       # running totals: keep the latest
+                self.st["camera_stats"] = {"face_pct": num("pct", 100), "attention_pct": num("count", 100), "at_s": round(self.elapsed, 1)}
+            else:
+                ev = self.st.setdefault("integrity_events", [])
+                if len(ev) < 300:
+                    ev.append({"kind": m["kind"], "ms": num("ms", 3_600_000), "count": num("count", 10_000),
+                               "detail": str(m.get("detail") or "")[:60], "at_s": round(self.elapsed, 1)})
         elif t == "ping":
             await self.send({"t": "pong", "ts": m.get("ts")})
 

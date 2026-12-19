@@ -27,6 +27,7 @@ from .quality import pct, session_quality, summarize
 from .voice.runtime import LiveSession
 
 CONSENT_VERSION = "2026-12-d"
+TAB_LINE = "To keep things fair for everyone, we note if this tab is left during the interview and if an answer sounds read out. These notes go to a person; they never change a score."
 CONSENT_TEXT = [
     "You are about to speak with Maya, an AI interviewer. You are not speaking with a person.",
     "Your voice will be recorded and turned into text. Both are used only to evaluate you for this role.",
@@ -49,13 +50,22 @@ PRACTICE_LINES = {
 }
 
 
-def consent_text(practice: bool = False) -> list[str]:
-    lines = [PRACTICE_LINES.get(x, x) for x in CONSENT_TEXT] if practice else CONSENT_TEXT
+CAMERA_LINE = ("Your camera is used during the interview to check that it is just you, facing the screen. The check runs on your device: "
+               "no video or picture is recorded or sent. Only notes such as \"looked down for 6 seconds\" or \"a phone was in view\" reach a person, "
+               "and they never change a score. We also note if you leave the tab, use another screen, type during the interview, or if an answer sounds read out.")
+
+
+def consent_text(practice: bool = False, proctoring: str = "basic") -> list[str]:
+    lines = [PRACTICE_LINES.get(x, x) for x in CONSENT_TEXT] if practice else list(CONSENT_TEXT)
+    if not practice and proctoring == "camera":
+        lines[lines.index(TAB_LINE)] = CAMERA_LINE
+    if not practice and proctoring == "off":
+        lines = [x for x in lines if x != TAB_LINE]
     return [x.format(days=get_settings().audio_retention_days) for x in lines]
 
 
-def consent_version(practice: bool = False) -> str:
-    return CONSENT_VERSION + ("-practice" if practice else "")
+def consent_version(practice: bool = False, proctoring: str = "basic") -> str:
+    return CONSENT_VERSION + ("-practice" if practice else "" if proctoring == "basic" else f"-{proctoring}")
 
 
 async def loop_lag(deps) -> None:
@@ -119,6 +129,7 @@ class InterviewIn(BaseModel):
     languages: list[str] = ["en-IN", "hi-IN"]   # what a candidate may choose at the start
     company: str = Field(default="", max_length=120)
     posted: bool = False                          # list it on the candidate job board
+    proctoring: str = Field(default="camera", pattern="^(camera|basic|off)$")
 
 
 class SuggestIn(BaseModel):
@@ -158,7 +169,7 @@ async def ensure_plan(iid: str, lang: str) -> None:
 
 def iv_out(iv: models.Interview, n_sessions: int | None = None) -> dict:
     return {"id": iv.id, "slug": iv.slug, "title": iv.title, "job_description": iv.job_description, "language": iv.language,
-            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "is_open": iv.is_open is not False, "kind": iv.kind or "hiring", "languages": iv.languages or [iv.language], "company": iv.company or "", "posted": bool(iv.posted), "created_at": iv.created_at.isoformat(),
+            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "is_open": iv.is_open is not False, "kind": iv.kind or "hiring", "languages": iv.languages or [iv.language], "company": iv.company or "", "posted": bool(iv.posted), "proctoring": iv.proctoring or "basic", "created_at": iv.created_at.isoformat(),
             "candidates": n_sessions}
 
 
@@ -178,7 +189,7 @@ async def api_create_interview(body: InterviewIn):
     iv = models.Interview(slug=secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")[:8], title=body.title, job_description=body.job_description,
                           language=body.language, duration_min=body.duration_min, criteria=crit, plan=plan, role_facts=body.role_facts, resume_mode=body.resume_mode,
                           languages=[x for x in dict.fromkeys([body.language, *body.languages]) if x in LANG_LABEL],
-                          company=" ".join(body.company.split()), posted=body.posted)
+                          company=" ".join(body.company.split()), posted=body.posted, proctoring=body.proctoring)
     async with db.session() as s:
         s.add(iv)
         await s.commit()
@@ -286,7 +297,8 @@ async def api_review(sid: str):
                 "resume_profile": sess.resume_profile or None, "resume_status": sess.resume_status or "",
                 "tailored": (sess.agent_state or {}).get("tailored", {}),
                 "language": session_lang(sess), "languages_known": sess.languages_known or [],
-                "integrity": integrity.analyze(sess.turns, sess.agent_state or {}, sess.integrity_flags or [])}
+                "integrity": integrity.analyze(sess.turns, sess.agent_state or {}, sess.integrity_flags or []),
+                "proctoring": {"mode": iv.proctoring or "basic", **integrity.timeline(sess.agent_state or {})}}
         interview = {"id": iv.id, "title": iv.title, "criteria": iv.criteria, "plan": iv.plan, "language": iv.language, "duration_min": iv.duration_min}
         evaluation = {"status": ev.status, "result": ev.result, "decision": ev.decision, "note": ev.decision_note,
                       "candidate_message": ev.candidate_message, "share_feedback": ev.share_feedback,
@@ -487,7 +499,8 @@ async def api_session_public(token: str):
     return {"status": sess.status, "end_reason": sess.end_reason or "", "practice": (iv.kind or "") == "practice", "name": sess.candidate_name,
             "languages": [{"code": x, "label": LANG_LABEL.get(x, x)} for x in (iv.languages or [iv.language])],
             "language_chosen": sess.language or "", "languages_known": sess.languages_known or [], "title": iv.title, "duration_min": iv.duration_min, "language": iv.language,
-            "consented": sess.consent_at is not None, "consent": {"version": consent_version(iv.kind == "practice"), "text": consent_text(iv.kind == "practice")},
+            "consented": sess.consent_at is not None, "consent": {"version": consent_version(iv.kind == "practice", iv.proctoring or "basic"), "text": consent_text(iv.kind == "practice", iv.proctoring or "basic")},
+            "proctoring": "basic" if iv.kind == "practice" else (iv.proctoring or "basic"),
             "remaining_s": max(0, round(iv.duration_min * 60 * (1.25 if sess.accommodation else 1) - sess.elapsed_s)),   # same budget the runtime uses
             # Candidates want to know what is being measured. Names and descriptions only: never weights or anchors.
             "assessed_on": [{"name": c["name"], "description": c.get("description", "")} for c in iv.criteria],
@@ -610,7 +623,7 @@ async def api_practice(request: Request, name: str = Form(...), role: str = Form
     facts = "\n".join(l.strip() for l in job_text.splitlines() if 20 <= len(l.strip()) <= 200)[:3000]
     iv = models.Interview(slug=secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")[:8], title=role, job_description=job_text,
                           language=language, duration_min=minutes, criteria=crit, plan=plan, role_facts=facts, resume_mode="required",
-                          kind="practice", is_open=False)
+                          kind="practice", is_open=False, proctoring="basic")
     resume = (body + "\n\n" + pr.academics_text(academics)).strip()
     async with db.session() as s:
         s.add(iv)
@@ -721,7 +734,7 @@ async def api_consent(token: str, body: ConsentIn):
                                 .options(selectinload(models.Session.interview)))).scalar_one_or_none()
         if not sess:
             raise HTTPException(404)
-        version = consent_version(sess.interview.kind == "practice")
+        version = consent_version(sess.interview.kind == "practice", sess.interview.proctoring or "basic")
         if body.version != version:
             raise HTTPException(400, "consent must be given to the current text")
         if (sess.interview.resume_mode or "optional") == "required" and not sess.resume_text:

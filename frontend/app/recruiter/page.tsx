@@ -14,6 +14,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
   const [facts, setFacts] = useState("");
   const [company, setCompany] = useState("");
   const [posted, setPosted] = useState(true);
+  const [proctoring, setProctoring] = useState("camera");
   const [anyLang, setAnyLang] = useState(true);
   const [resumeMode, setResumeMode] = useState("optional");
   const [lang, setLang] = useState("en-IN");
@@ -31,7 +32,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
   async function create() {
     setBusy("create");
     try {
-      const iv = await api("/api/interviews", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd, language: lang, duration_min: dur, criteria: crit, role_facts: facts, resume_mode: resumeMode, languages: anyLang ? ["en-IN", "hi-IN"] : [lang], company, posted }) });
+      const iv = await api("/api/interviews", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd, language: lang, duration_min: dur, criteria: crit, role_facts: facts, resume_mode: resumeMode, languages: anyLang ? ["en-IN", "hi-IN"] : [lang], company, posted, proctoring }) });
       onDone(iv.id);
     } catch { setErr("Could not create the interview."); setBusy(""); }
   }
@@ -50,6 +51,15 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
       <div className="grid" style={{ gridTemplateColumns: "1fr 1fr", alignItems: "end" }}>
         <div><label htmlFor="company">Company</label><input id="company" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Shown to candidates on the job board" /></div>
         <label className="check small"><input type="checkbox" checked={posted} onChange={(e) => setPosted(e.target.checked)} /> List it on the candidate job board (candidates sign in and apply)</label>
+      </div>
+      <div>
+        <label htmlFor="proctoring">Proctoring</label>
+        <select id="proctoring" value={proctoring} onChange={(e) => setProctoring(e.target.value)} style={{ maxWidth: 520 }}>
+          <option value="camera">Camera and screen: face, gaze, phone and other people in view; tabs, displays, typing</option>
+          <option value="basic">Screen only: tabs, displays, full screen, typing</option>
+          <option value="off">Off</option>
+        </select>
+        <div className="hint">Runs on the candidate&apos;s device; no video is recorded. Findings are notes for you, never a score.</div>
       </div>
       <label className="check small"><input type="checkbox" checked={anyLang} onChange={(e) => setAnyLang(e.target.checked)} /> Let each candidate choose English or Hindi at the start (same topics and scoring in both)</label>
       <div><label htmlFor="jd">Job description (optional, used to suggest criteria and questions)</label><textarea id="jd" value={jd} onChange={(e) => setJd(e.target.value)} /></div>
