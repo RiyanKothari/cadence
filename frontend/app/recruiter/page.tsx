@@ -1,4 +1,5 @@
 "use client";
+import { LANGS, langList, langName } from "@/lib/langs";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -16,6 +17,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
   const [posted, setPosted] = useState(true);
   const [proctoring, setProctoring] = useState("camera");
   const [anyLang, setAnyLang] = useState(true);
+  const [offered, setOffered] = useState<string[]>(LANGS.map(([c]) => c));
   const [resumeMode, setResumeMode] = useState("optional");
   const [lang, setLang] = useState("en-IN");
   const [dur, setDur] = useState(12);
@@ -32,7 +34,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
   async function create() {
     setBusy("create");
     try {
-      const iv = await api("/api/interviews", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd, language: lang, duration_min: dur, criteria: crit, role_facts: facts, resume_mode: resumeMode, languages: anyLang ? ["en-IN", "hi-IN"] : [lang], company, posted, proctoring }) });
+      const iv = await api("/api/interviews", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd, language: lang, duration_min: dur, criteria: crit, role_facts: facts, resume_mode: resumeMode, languages: anyLang ? [lang, ...offered.filter((c) => c !== lang)] : [lang], company, posted, proctoring }) });
       onDone(iv.id);
     } catch { setErr("Could not create the interview."); setBusy(""); }
   }
@@ -44,7 +46,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
       <div className="grid g3">
         <div style={{ gridColumn: "span 2" }}><label htmlFor="role">Role</label><input id="role" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Backend Engineer Intern" /></div>
         <div className="grid g2">
-          <div><label htmlFor="lang">Language</label><select id="lang" value={lang} onChange={(e) => setLang(e.target.value)}><option value="en-IN">English</option><option value="hi-IN">Hindi / Hinglish</option></select></div>
+          <div><label htmlFor="lang">Language</label><select id="lang" value={lang} onChange={(e) => setLang(e.target.value)}>{LANGS.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</select></div>
           <div><label htmlFor="minutes">Minutes</label><input id="minutes" type="number" min={5} max={45} value={dur} onChange={(e) => setDur(+e.target.value)} /></div>
         </div>
       </div>
@@ -61,7 +63,17 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
         </select>
         <div className="hint">Runs on the candidate&apos;s device; no video is recorded. Findings are notes for you, never a score.</div>
       </div>
-      <label className="check small"><input type="checkbox" checked={anyLang} onChange={(e) => setAnyLang(e.target.checked)} /> Let each candidate choose English or Hindi at the start (same topics and scoring in both)</label>
+      <div>
+        <label className="check small"><input type="checkbox" checked={anyLang} onChange={(e) => setAnyLang(e.target.checked)} /> Let each candidate choose their language at the start (same topics and scoring in every language)</label>
+        {anyLang && (
+          <div className="row wrapflex" role="group" aria-label="Languages offered" style={{ gap: 12, marginTop: 6 }}>
+            {LANGS.map(([c, l]) => (
+              <label key={c} className="check small"><input type="checkbox" checked={c === lang || offered.includes(c)} disabled={c === lang}
+                onChange={() => setOffered(offered.includes(c) ? offered.filter((x) => x !== c) : [...offered, c])} /> {l}</label>
+            ))}
+          </div>
+        )}
+      </div>
       <div><label htmlFor="jd">Job description (optional, used to suggest criteria and questions)</label><textarea id="jd" value={jd} onChange={(e) => setJd(e.target.value)} /></div>
       <div>
         <label htmlFor="resume-mode">Candidate resumes</label>
@@ -122,7 +134,7 @@ export default function Recruiter() {
                 {(rows || []).map((r) => (
                   <tr key={r.id} className="click" onClick={() => router.push(`/recruiter/interviews/${r.id}`)}>
                     <td><Link href={`/recruiter/interviews/${r.id}`}>{r.title}</Link></td>
-                    <td className="muted">{r.language === "hi-IN" ? "Hindi" : "English"}</td>
+                    <td className="muted">{langName(r.language)}</td>
                     <td className="muted">{r.duration_min} min</td>
                     <td className="muted">{r.criteria.map((c: any) => c.name).join(", ")}</td>
                     <td className="num">{r.candidates}</td>

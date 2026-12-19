@@ -1,4 +1,5 @@
 "use client";
+import { LANGS, langList, langName } from "@/lib/langs";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Nav from "@/components/Nav";
@@ -50,7 +51,7 @@ export default function InterviewPage() {
         <main className="wrap stack" style={{ paddingBottom: 56 }}>
           <div className="page-head">
             <h1 style={{ fontSize: 36 }}>{iv.title}</h1>
-            <p className="small">{iv.language === "hi-IN" ? "Hindi or Hinglish" : "English"} · {iv.duration_min} minutes · {iv.criteria.length} criteria · {{ off: "no resumes", optional: "resumes optional, questions tailored", required: "resume required, questions tailored" }[iv.resume_mode as string] || "resumes optional"}</p>
+            <p className="small">{langList(iv.languages || [iv.language])} · {iv.duration_min} minutes · {iv.criteria.length} criteria · {{ off: "no resumes", optional: "resumes optional, questions tailored", required: "resume required, questions tailored" }[iv.resume_mode as string] || "resumes optional"}</p>
           </div>
           <div className="card row between wrapflex">
             <div><label style={{ marginBottom: 2 }}>Link to send candidates</label><div style={{ fontSize: 16, fontWeight: 600 }}>{link}</div></div>

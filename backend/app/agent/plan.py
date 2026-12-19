@@ -53,17 +53,19 @@ def _usable_question(q: str, language: str) -> bool:
     q = (q or "").strip()
     if len(q.split()) < 5 or len(q.split()) > 40:
         return False
+    from .langs import script_ok
+    if not script_ok(q, language):       # mostly in the language's script: a voice reads romanised text badly
+        return False
     if language == "hi-IN":
-        deva = len(re.findall(r"[\u0900-\u097F]", q))
-        latin = len(re.findall(r"[A-Za-z]", q))
-        if deva < 2 * latin + 5:           # mostly Devanagari: Timbre's Hindi voice cannot read romanised Hinglish well
-            return False
         if re.search(r"तुम|बताओ|करो\b|सोचो", q):
             return False                   # an interviewer addresses a candidate as आप, never तुम
     return not re.search(r"\b(age|married|religion|caste|pregnan\w*|gender|disabilit\w*)\b", q, re.I)
 
 
 def _template(c: dict, language: str) -> str:
+    from .langs import T_EXTRA
+    if language in T_EXTRA:
+        return T_EXTRA[language]["template"].format(c=c["name"])
     if language == "hi-IN":
         return f"अपने काम से एक उदाहरण बताइए जहाँ आपने {c['name']} दिखाया हो। स्थिति क्या थी, और आपने खुद क्या किया?"
     return f"Tell me about a time you showed {c['name'].lower()} at work. What was the situation, and what did you do?"
@@ -163,7 +165,7 @@ async def localize_plan(llm: LLM, plan: list[dict], criteria: list[dict], langua
     out = []
     for p in plan:
         q = one_ask(got.get(p["id"], ""))
-        if language != "hi-IN":
+        if language == "en-IN":
             q = tidy_question(q)
         if not _usable_question(q, language):
             q = _template(cmap.get(p["criterion_id"], {"name": "this"}), language)

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from .langs import DONE_INDIC
+
 STOP = set("""a an the is are was were be been do does did can could would should will i me my we our you your it its of to in
 on for with at by from about what whats what's how when where who which why there this that these those any some
 and or but if so tell know like just please also more much many get got have has had am not no yes
@@ -26,7 +28,7 @@ SYNONYMS = {
 }
 PAY = SYNONYMS["pay"]
 DONE = re.compile(r"^\W*(no|nope|nothing|none|not really|no questions?|that'?s (all|it)|i'?m good|all good|no thanks?|nahi|kuch nahi|"
-                  r"नहीं|कुछ नहीं|जी नहीं|बस इतना ही|और कुछ नहीं)(?![\w\u0900-\u097F])", re.I)   # \b fails after a Hindi vowel sign
+                  r"नहीं|कुछ नहीं|जी नहीं|बस इतना ही|और कुछ नहीं|" + DONE_INDIC + r")(?![\w\u0900-\u0CFF])", re.I)   # \b fails after a Hindi vowel sign
 
 
 def _terms(text: str) -> set[str]:

@@ -22,6 +22,11 @@ Never mention scores, criteria or how they are doing. Never ask about age, gende
 
 ACK_WORD = {"en-IN": "got it.", "hi-IN": "समझ गई।"}   # Maya is a woman: Hindi verbs agree with her
 
+from .langs import LANGS as _L  # noqa: E402
+for _c, _v in _L.items():
+    if "llm" in _v:
+        LANG_NAME[_c], ACK_WORD[_c] = _v["llm"], _v["ack"]
+
 
 def assess_system(language: str) -> str:
     return ASSESS_SYSTEM.replace("LANGUAGE", LANG_NAME.get(language, language)).replace("ACK_WORD", ACK_WORD.get(language, "got it."))

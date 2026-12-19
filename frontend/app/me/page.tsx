@@ -1,5 +1,6 @@
 "use client";
 // The candidate's own page: the profile every application uses, and where each application stands.
+import { LANGS, langList, langName } from "@/lib/langs";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -63,7 +64,7 @@ export default function Me() {
             <div><label htmlFor="nm">Name</label><input id="nm" value={me.name} onChange={(e) => setMe({ ...me, name: e.target.value })} /></div>
             <div>
               <label>Languages you&apos;re comfortable interviewing in</label>
-              <div className="row">{[["en-IN", "English"], ["hi-IN", "Hindi / Hinglish"]].map(([c, l]) => (
+              <div className="row">{LANGS.map(([c, l]) => (
                 <label key={c} className="check small"><input type="checkbox" checked={me.languages.includes(c)} onChange={() => toggleLang(c)} /> {l}</label>))}</div>
             </div>
             <div className="grid" style={{ gridTemplateColumns: "1fr 1fr" }}>

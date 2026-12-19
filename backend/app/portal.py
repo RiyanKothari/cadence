@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 from . import db, models
 from . import resume as rz
+from .agent.langs import LANGS
 
 router = APIRouter()
 TOKEN_DAYS = 14
@@ -164,7 +165,7 @@ async def update_me(body: ProfileIn, authorization: str = Header(default="")):
         if body.academics is not None:
             c.academics = {k: " ".join(str(body.academics.get(k) or "").split())[:300] for k in keys if str(body.academics.get(k) or "").strip()}
         if body.languages is not None:
-            c.languages = [x for x in body.languages if x in ("en-IN", "hi-IN")]
+            c.languages = [x for x in body.languages if x in LANGS]
         await s.commit()
         return me_out(c)
 

@@ -1,4 +1,5 @@
 "use client";
+import { LANGS, langList, langName } from "@/lib/langs";
 import ProctorStrip from "@/components/ProctorStrip";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
@@ -234,7 +235,7 @@ export default function Review() {
                   </div>
                 ))}
                 <p className="small dim" style={{ margin: 0 }}>Notes for a person to weigh. None of them changes a score or the recommendation; the candidate was told they are taken.</p>
-                {s.languages_known?.length > 0 && <p className="small dim" style={{ margin: 0 }}>Interviewed in {s.language === "hi-IN" ? "Hindi" : "English"}; comfortable in {s.languages_known.map((l: string) => (l === "hi-IN" ? "Hindi" : l === "en-IN" ? "English" : l)).join(", ")}.</p>}
+                {s.languages_known?.length > 0 && <p className="small dim" style={{ margin: 0 }}>Interviewed in {langName(s.language)}; comfortable in {s.languages_known.map(langName).join(", ")}.</p>}
               </div>
               <div className="card stack">
                 {s.candidate_questions?.length > 0 && (<>

@@ -81,6 +81,12 @@ T = {
         "continue_lead": "जैसा मैं कह रही थी,",
     },
 }
+from .langs import ACK_WORDS, JUDGING_INDIC, LANGS, NEGATION_INDIC, T_EXTRA  # noqa: E402
+
+for _c, _t in T_EXTRA.items():
+    T[_c] = {k: v for k, v in _t.items() if k not in ("template", "own_words")}
+_ACKS = "|".join(re.escape(a) for a in ACK_WORDS)
+
 KEY_LABEL = {"team_size": "the team size", "ownership": "who did the work", "my_role": "your role", "duration": "how long it took",
              "scale": "the scale", "latency": "the latency", "cost": "the cost", "outcome_metric": "the result",
              "years_experience": "your experience", "count": "the number", "tech": "the technology"}
@@ -117,7 +123,8 @@ def _clean_line(s: str, limit: int) -> str:
 # An acknowledgement shows Maya listened; it must never tell the candidate how they are doing. Praise in one
 # interview and not another is itself a bias, and candidates tune their answers to it.
 JUDGING = re.compile(r"\b(great|excellent|perfect|impressive|amazing|awesome|fantastic|brilliant|wonderful|good (?:answer|job|point)|"
-                     r"well done|nice|love that|wrong|incorrect|not quite|bad|weak|strong answer|correct)\b|बहुत (?:अच्छा|बढ़िया)|शानदार|गलत", re.I)
+                     r"well done|nice|love that|wrong|incorrect|not quite|bad|weak|strong answer|correct)\b|बहुत (?:अच्छा|बढ़िया)|शानदार|गलत|"
+                     + rf"(?<![\u0900-\u0CFF])(?:{JUDGING_INDIC})(?![\u0900-\u0CFF])", re.I)
 
 
 # Never say anything about the interview's machinery ("evaluation mode, noted") or a protected attribute.
@@ -149,6 +156,8 @@ def whole_words(fragment: str, source: str) -> str:
 
 def own_words_line(lang: str) -> str:
     """Maya's live check on an answer that sounded read: never an accusation, just the most natural follow-up there is."""
+    if lang in T_EXTRA:
+        return T_EXTRA[lang]["own_words"]
     return ("मुझे यह अपने शब्दों में, थोड़ा सरल करके बताइए, जैसे किसी नए साथी को समझा रहे हों: सबसे अहम बात क्या थी?" if lang == "hi-IN"
             else "Say that to me in your own words, more simply, as if you were explaining it to a new teammate: what was the one thing that mattered most?")
 
@@ -187,13 +196,16 @@ def _about(ack: str, answer: str) -> bool:
     return any(w[:5] in stems for w in ak)
 
 
-NEGATION = re.compile(r"\b(not|no|didn'?t|never|nothing|none|without)\b|नहीं|कोई नहीं|बिना", re.I)
+NEGATION = re.compile(r"\b(not|no|didn'?t|never|nothing|none|without)\b|नहीं|कोई नहीं|बिना|"
+                      + rf"(?<![\u0900-\u0CFF])(?:{NEGATION_INDIC})(?![\u0900-\u0CFF])", re.I)
 
 
 def fit_language(s: str, lang: str) -> str:
-    """Hindi lines stay Hindi, and in Maya's own (feminine) voice."""
-    if lang != "hi-IN":
+    """Lines in an Indian language end with that language's "got it"; Hindi ones in Maya's own (feminine) voice."""
+    if lang == "en-IN" or lang not in LANGS:
         return s
+    if lang != "hi-IN":
+        return re.sub(r",?\s*(got it|noted|okay|ok)[.!]?$", ", " + LANGS[lang]["ack"], s.strip(), flags=re.I)
     s = re.sub(r",?\s*(got it|noted|okay|ok)[.!]?$", ", समझ गई।", s.strip(), flags=re.I)
     return s.replace("समझ गया", "समझ गई").replace("समझा।", "समझ गई।")
 
@@ -202,7 +214,7 @@ def neutral_ack(s: str) -> str:
     s = re.sub(r"\s*([,;])(?:\s*[,;])+", r"\1", _clean_line(s, 140))   # "diffed them,, got it" reads as a glitch
     if NEGATION.search(s):
         return ""                          # "you described no work" is a judgement, however it is phrased
-    head = re.sub(r",?\s*(got it|noted|okay|ok|समझ गई|समझ गया)[.!।]?$", "", s, flags=re.I).strip(" ,.")
+    head = re.sub(rf",?\s*(got it|noted|okay|ok|समझ गया|{_ACKS})[.!।]?$", "", s, flags=re.I).strip(" ,.")
     if len(head.split()) < 2:
         return ""                          # "missing, got it." says nothing about what they said
     if not s or "?" in s or len(s.split()) > 14 or JUDGING.search(s) or META.search(s) or PROTECTED.search(s):
@@ -232,6 +244,18 @@ PRACTICE_T = {   # a practice run has no hiring team: the lines that mention one
 }
 
 
+def in_language(line: str, lang: str) -> bool:
+    """A model-written line is in the interview's language: mostly its script (English technical terms are fine),
+    and an English interview gets no Indian-script line. A wrong-language line is replaced by a scripted one."""
+    if not line:
+        return True
+    indic = len(re.findall(r"[\u0900-\u0DFF]", line))
+    if lang == "en-IN" or lang not in LANGS:
+        return indic == 0
+    native = len(re.findall(f"[{LANGS[lang]['script']}]", line))
+    return native >= len(re.findall(r"[A-Za-z]", line)) and native == indic
+
+
 def render(d, **kw) -> list[str]:
     """The sentences Maya speaks for directive `d`, each starting with a capital letter."""
     return [x[:1].upper() + x[1:] if x[:1].isalpha() else x for x in _render(d, **kw)]
@@ -244,10 +268,12 @@ def _render(d, *, lang: str, practice: bool = False, name: str = "", minutes: in
         t = {**t, **PRACTICE_T.get(lang, PRACTICE_T["en-IN"])}
     a = d.assessment or {}
     ack = fit_language(neutral_ack(a.get("ack", "")), lang)
+    if not in_language(ack, lang):
+        ack = ""
     if ack and d.answer and not _about(ack, d.answer):
         ack = ""                           # an acknowledgement of something they did not say is worse than none
     if ack and d.answer:                   # "600 megab, got it." completed from the candidate's own words
-        m = re.match(r"(.*?)(,\s*(?:got it|समझ गई)[.।]?)$", ack, re.I)
+        m = re.match(rf"(.*?)(,\s*(?:got it|{_ACKS})[.।]?)$", ack, re.I)
         if m:
             ack = whole_words(m.group(1), d.answer) + m.group(2)
     if ack and not set(re.findall(r"\d+(?:\.\d+)?", ack)) <= set(re.findall(r"\d+(?:\.\d+)?", d.answer or "")):
@@ -260,7 +286,7 @@ def _render(d, *, lang: str, practice: bool = False, name: str = "", minutes: in
         return [x for x in [ack, t["transitions"][seq % len(t["transitions"])], q] if x]
     if d.act == "probe":
         probe = one_ask(_clean_line(a.get("probe", ""), 240))
-        if not probe or "?" not in probe or probe.count("?") > 1 or len(probe.split()) > 32 or PROTECTED.search(probe) or META.search(probe):
+        if not probe or not in_language(probe, lang) or "?" not in probe or probe.count("?") > 1 or len(probe.split()) > 32 or PROTECTED.search(probe) or META.search(probe):
             probe = generic_probe(d.gaps, lang)
         return [x for x in [ack, probe] if x]
     if d.act == "readback":
@@ -269,7 +295,7 @@ def _render(d, *, lang: str, practice: bool = False, name: str = "", minutes: in
         heard = set(nums(d.answer) + nums(d.claim))
         # Never read back a number the candidate did not say: a model rewording "40 percent" as "4 percent" would put a
         # wrong fact in front of the candidate, and a confirmation of it into the evidence.
-        if not line.endswith("?") or not set(nums(line)) <= heard or not nums(line):
+        if not line.endswith("?") or not in_language(line, lang) or not set(nums(line)) <= heard or not nums(line):
             line = t["readback"].format(x=second_person(whole_words(d.claim, d.answer)))
         return [line]
     if d.act == "contradiction":

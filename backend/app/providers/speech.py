@@ -19,6 +19,13 @@ TTS_LANG = {"en-IN": "en-IN", "hi-IN": "hi-IN"}
 
 FILLERS_TEXT = {"en-IN": ["Mm-hm.", "Okay.", "I see."], "hi-IN": ["जी।", "अच्छा।", "ठीक है।"]}
 
+from ..agent.langs import LANGS as _L  # noqa: E402
+for _c, _v in _L.items():           # every Timbre v3 voice speaks all ten of Gnani's languages
+    VOICES.setdefault(_c, _v["voice"])
+    TTS_LANG.setdefault(_c, _c)
+    if "fillers" in _v:
+        FILLERS_TEXT[_c] = _v["fillers"]
+
 
 class SpeechError(RuntimeError):
     pass

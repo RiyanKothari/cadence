@@ -1,4 +1,5 @@
 "use client";
+import { LANGS, langList, langName } from "@/lib/langs";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
@@ -43,7 +44,7 @@ export default function Join() {
         <div className="stack fade-in">
           <h1 style={{ fontSize: 40 }}>{info.title}</h1>
           <p>
-            A {info.duration_min}-minute spoken conversation with Maya, an AI interviewer{info.language === "hi-IN" ? ", in Hindi or Hinglish" : ""}.
+            A {info.duration_min}-minute spoken conversation with Maya, an AI interviewer{info.language && info.language !== "en-IN" ? `, in ${langName(info.language)}` : ""}.
             Find a quiet spot and, if you can, use headphones. You will be asked for consent before anything is recorded.
           </p>
           {saved && (

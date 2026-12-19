@@ -137,7 +137,8 @@ class SuggestIn(BaseModel):
     job_description: str = ""
 
 
-LANG_LABEL = {"en-IN": "English", "hi-IN": "Hindi / Hinglish"}
+from .agent.langs import CODES as LANG_CODES, LANGS  # noqa: E402
+LANG_LABEL = {c: v["label"] for c, v in LANGS.items()}
 
 
 def session_lang(sess: models.Session) -> str:
@@ -169,7 +170,7 @@ async def ensure_plan(iid: str, lang: str) -> None:
 
 def iv_out(iv: models.Interview, n_sessions: int | None = None) -> dict:
     return {"id": iv.id, "slug": iv.slug, "title": iv.title, "job_description": iv.job_description, "language": iv.language,
-            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "is_open": iv.is_open is not False, "kind": iv.kind or "hiring", "languages": iv.languages or [iv.language], "company": iv.company or "", "posted": bool(iv.posted), "proctoring": iv.proctoring or "basic", "created_at": iv.created_at.isoformat(),
+            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "is_open": iv.is_open is not False, "kind": iv.kind or "hiring", "languages": iv.languages or [iv.language], "company": iv.company or "", "posted": bool(iv.posted), "proctoring": iv.proctoring or "basic", "plan_i18n": iv.plan_i18n or {}, "created_at": iv.created_at.isoformat(),
             "candidates": n_sessions}
 
 
@@ -181,8 +182,8 @@ async def api_suggest(body: SuggestIn):
 @app.post("/api/interviews", dependencies=[Depends(admin)])
 async def api_create_interview(body: InterviewIn):
     llm = get_deps().llm
-    if body.language not in ("en-IN", "hi-IN"):
-        raise HTTPException(400, "language must be en-IN or hi-IN")
+    if body.language not in LANG_CODES:
+        raise HTTPException(400, f"language must be one of {', '.join(LANG_CODES)}")
     # Blank rows left in the form are dropped; if nothing is left, the criteria are proposed from the role as if none were given.
     crit = normalize_criteria([c.model_dump() for c in body.criteria]) or await suggest_criteria(llm, body.title, body.job_description)
     plan = await build_plan(llm, body.title, body.job_description, body.language, body.duration_min, crit)

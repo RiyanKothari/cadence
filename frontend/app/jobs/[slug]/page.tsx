@@ -1,5 +1,6 @@
 "use client";
 // One posting: what it is, what the interview assesses, and Apply, which starts the interview with the candidate's profile.
+import { LANGS, langList, langName } from "@/lib/langs";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import CandNav from "@/components/CandNav";
@@ -38,7 +39,7 @@ export default function Job() {
           <div>
             <div className="small">{j.company}</div>
             <h1 style={{ fontSize: 38 }}>{j.title}</h1>
-            <p className="small">{j.duration_min}-minute spoken interview with Maya, an AI interviewer · {j.languages.map((l: string) => (l === "hi-IN" ? "Hindi" : "English")).join(" or ")}, your choice</p>
+            <p className="small">{j.duration_min}-minute spoken interview with Maya, an AI interviewer · {langList(j.languages)}, your choice</p>
           </div>
           {j.description && <div className="card" style={{ whiteSpace: "pre-wrap" }}>{j.description}</div>}
           <div className="card">

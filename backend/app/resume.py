@@ -201,6 +201,9 @@ def _lc(q: str) -> str:
 
 def template_question(item: dict, project: dict, lang: str) -> str:
     name = project.get("name") or "one of your projects"
+    from .agent.langs import LANGS
+    if lang in LANGS and LANGS[lang].get("resume_lead"):
+        return f"{LANGS[lang]['resume_lead'].format(name=name)} {item['question']}"
     if lang == "hi-IN":
         rest = re.sub(r"^\s*(बताइए|बताएँ|बताइये)\s*[,:]?\s*", "", item["question"])
         return f"आपके रिज़्यूमे में {name} का ज़िक्र है। उसी को लेकर बताइए, {rest}"
@@ -213,6 +216,9 @@ def template_question(item: dict, project: dict, lang: str) -> str:
 
 def valid_tailored(q: str, project: dict, lang: str | None = None) -> bool:
     deva, latin = len(re.findall(r"[\u0900-\u097F]", q or "")), len(re.findall(r"[A-Za-z]", q or ""))
+    from .agent.langs import script_ok
+    if lang and lang not in ("en-IN", "hi-IN") and not script_ok(q, lang):
+        return False                       # an English question in a Kannada, Tamil, ... interview
     if lang == "hi-IN" and deva < latin:
         return False                       # an English question in a Hindi interview
     if lang == "en-IN" and deva > latin:
