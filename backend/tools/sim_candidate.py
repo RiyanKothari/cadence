@@ -291,9 +291,11 @@ async def interview(host: str, h, p: Persona, minutes: int, llm=None, verbose: b
         tok = r.json()["token"]
         iv = None
     else:
-        iv = (await h.post("/api/interviews", json={"title": "Backend Engineer Intern", "duration_min": minutes, "language": p.lang,
+        iv = (await h.post("/api/interviews", json={"title": "Backend Engineer Intern", "duration_min": minutes, "language": "en-IN",
                                                       "role_facts": ROLE_FACTS, "resume_mode": "optional" if p.with_resume else "off"})).json()
         tok = (await h.post(f"/api/join/{iv['slug']}", json={"name": f"Sim {p.name.title()}"})).json()["token"]
+        # Asked first, as a browser would: the languages they speak and the one to use. Hindi personas pick Hindi.
+        await h.post(f"/api/s/{tok}/language", json={"comfortable": [p.lang], "choice": p.lang})
     if p.with_resume or PRACTICE:
         from tools.seed_demo import SAMPLE_RESUME
         await h.post(f"/api/s/{tok}/resume", data={"text": SAMPLE_RESUME})
@@ -427,6 +429,8 @@ async def interview(host: str, h, p: Persona, minutes: int, llm=None, verbose: b
             res = rev["evaluation"].get("result") or {}
             break
         await asyncio.sleep(2)
+    if not res:
+        log.append({"who": "note", "text": f"BUG evaluation status: {(rev.get('evaluation') or {}).get('status')} / review keys {list(rev)[:6]} {str(rev.get('detail', ''))[:200]}"})
     findings = judge(p, log, res, ended, wall, latencies, budget)
     findings += [e["text"] for e in log if e["who"] == "note" and e["text"].startswith("BUG")]
     return {"persona": p.name, "lang": p.lang, "recommendation": res.get("recommendation"), "overall": res.get("overall"),
