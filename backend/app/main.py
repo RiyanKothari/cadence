@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import selectinload
 
-from . import integrity, db, models
+from . import integrity, db, models, portal
 from .agent.plan import build_plan, normalize_criteria, suggest_criteria
 from .config import get_settings
 from .deps import get_deps
@@ -87,6 +87,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Cadence", version="0.1", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in get_settings().allowed_origins.split(",")],
                    allow_methods=["*"], allow_headers=["*"])
+app.include_router(portal.router)
 
 
 def admin(x_admin: str = Header(default="")) -> None:
@@ -116,6 +117,8 @@ class InterviewIn(BaseModel):
     role_facts: str = Field(default="", max_length=6000)
     resume_mode: str = Field(default="optional", pattern="^(off|optional|required)$")
     languages: list[str] = ["en-IN", "hi-IN"]   # what a candidate may choose at the start
+    company: str = Field(default="", max_length=120)
+    posted: bool = False                          # list it on the candidate job board
 
 
 class SuggestIn(BaseModel):
@@ -155,7 +158,7 @@ async def ensure_plan(iid: str, lang: str) -> None:
 
 def iv_out(iv: models.Interview, n_sessions: int | None = None) -> dict:
     return {"id": iv.id, "slug": iv.slug, "title": iv.title, "job_description": iv.job_description, "language": iv.language,
-            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "is_open": iv.is_open is not False, "kind": iv.kind or "hiring", "languages": iv.languages or [iv.language], "created_at": iv.created_at.isoformat(),
+            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "is_open": iv.is_open is not False, "kind": iv.kind or "hiring", "languages": iv.languages or [iv.language], "company": iv.company or "", "posted": bool(iv.posted), "created_at": iv.created_at.isoformat(),
             "candidates": n_sessions}
 
 
@@ -174,7 +177,8 @@ async def api_create_interview(body: InterviewIn):
     plan = await build_plan(llm, body.title, body.job_description, body.language, body.duration_min, crit)
     iv = models.Interview(slug=secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")[:8], title=body.title, job_description=body.job_description,
                           language=body.language, duration_min=body.duration_min, criteria=crit, plan=plan, role_facts=body.role_facts, resume_mode=body.resume_mode,
-                          languages=[x for x in dict.fromkeys([body.language, *body.languages]) if x in LANG_LABEL])
+                          languages=[x for x in dict.fromkeys([body.language, *body.languages]) if x in LANG_LABEL],
+                          company=" ".join(body.company.split()), posted=body.posted)
     async with db.session() as s:
         s.add(iv)
         await s.commit()
@@ -186,6 +190,7 @@ class PlanPatch(BaseModel):
     role_facts: str | None = Field(default=None, max_length=6000)
     resume_mode: str | None = Field(default=None, pattern="^(off|optional|required)$")
     is_open: bool | None = None
+    posted: bool | None = None
 
 
 @app.patch("/api/interviews/{iid}", dependencies=[Depends(admin)])
@@ -201,6 +206,8 @@ async def api_patch_interview(iid: str, body: PlanPatch):
             iv.resume_mode = body.resume_mode
         if body.is_open is not None:
             iv.is_open = body.is_open
+        if body.posted is not None:
+            iv.posted = body.posted
         await s.commit()
         return iv_out(iv)
 

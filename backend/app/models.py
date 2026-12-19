@@ -38,7 +38,9 @@ class Interview(Base):
     # Languages a candidate may choose, and the question plan in each (same topics and ids, so scoring is identical).
     languages: Mapped[list] = mapped_column(JSON, default=lambda: ["en-IN", "hi-IN"])
     plan_i18n: Mapped[dict] = mapped_column(JSON, default=dict)
-    kind: Mapped[str] = mapped_column(String(10), default="hiring")   # hiring | practice (set up by a candidate for themself)
+    kind: Mapped[str] = mapped_column(String(10), default="hiring")
+    company: Mapped[str] = mapped_column(String(120), default="")
+    posted: Mapped[bool] = mapped_column(Boolean, default=False)     # listed on the candidate job board   # hiring | practice (set up by a candidate for themself)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     sessions: Mapped[list["Session"]] = relationship(back_populates="interview")
 
@@ -53,6 +55,7 @@ class Session(Base):
     languages_known: Mapped[list] = mapped_column(JSON, default=list)       # every language they said they're comfortable in        # practice runs: degree, institution, year, score, coursework
     interview_id: Mapped[str] = mapped_column(ForeignKey("interviews.id"), index=True)
     candidate_name: Mapped[str] = mapped_column(String(200), default="")
+    candidate_id: Mapped[str] = mapped_column(String(32), default="", index=True)   # set when they applied through the portal
     status: Mapped[str] = mapped_column(String(16), default="created")  # created|consented|live|completed|abandoned
     consent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     consent_text_version: Mapped[str] = mapped_column(String(16), default="")
@@ -124,3 +127,25 @@ class Evaluation(Base):
     share_feedback: Mapped[bool] = mapped_column(Boolean, default=False) # show the candidate their evidence, without scores
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     session: Mapped[Session] = relationship(back_populates="evaluation")
+
+
+class Candidate(Base):
+    """A candidate's portal account: their profile is filled in once and carried into every application."""
+    __tablename__ = "candidates"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    password_hash: Mapped[str] = mapped_column(String(200), default="")
+    academics: Mapped[dict] = mapped_column(JSON, default=dict)
+    languages: Mapped[list] = mapped_column(JSON, default=list)
+    resume_text: Mapped[str] = mapped_column(Text, default="")
+    resume_name: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AuthToken(Base):
+    """A signed-in browser. Only a hash of the token is stored, so a database leak does not sign anyone in."""
+    __tablename__ = "auth_tokens"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    candidate_id: Mapped[str] = mapped_column(String(32), index=True)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))

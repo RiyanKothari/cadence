@@ -5,10 +5,18 @@ export function adminKey(): string {
   return typeof window === "undefined" ? "" : localStorage.getItem("cadence:admin") || "";
 }
 
-export async function api<T = any>(path: string, init: RequestInit & { admin?: boolean } = {}): Promise<T> {
+export function candToken(): string {
+  return typeof window === "undefined" ? "" : localStorage.getItem("cadence:cand") || "";
+}
+export function setCandToken(t: string) {
+  if (t) localStorage.setItem("cadence:cand", t); else localStorage.removeItem("cadence:cand");
+}
+
+export async function api<T = any>(path: string, init: RequestInit & { admin?: boolean; cand?: boolean } = {}): Promise<T> {
   const isForm = typeof FormData !== "undefined" && init.body instanceof FormData;
   const headers: Record<string, string> = { ...(isForm ? {} : { "Content-Type": "application/json" }), ...(init.headers as Record<string, string>) };
   if (init.admin) headers["X-Admin"] = adminKey();
+  if (init.cand) headers["Authorization"] = `Bearer ${candToken()}`;
   const r = await fetch(API + path, { ...init, headers });
   if (!r.ok) {
     const text = await r.text();

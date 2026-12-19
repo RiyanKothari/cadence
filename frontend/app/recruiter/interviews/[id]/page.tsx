@@ -19,6 +19,10 @@ export default function InterviewPage() {
   const link = typeof window !== "undefined" ? `${location.origin}/i/${iv.slug}` : "";
   const cmap = Object.fromEntries(iv.criteria.map((c: any) => [c.id, c]));
   const scored = [...iv.sessions].filter((x: any) => x.recommendation).sort((a: any, b: any) => (b.overall ?? -1) - (a.overall ?? -1));
+  async function togglePosted() {
+    await api(`/api/interviews/${id}`, { method: "PATCH", admin: true, body: JSON.stringify({ posted: !iv.posted }) });
+    load();
+  }
   async function toggleOpen() {
     await api(`/api/interviews/${id}`, { method: "PATCH", admin: true, body: JSON.stringify({ is_open: iv.is_open === false }) });
     load();
@@ -53,6 +57,7 @@ export default function InterviewPage() {
             <div className="row">
               <button className="btn" onClick={() => { navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy link"}</button>
               <a className="btn ghost" href={link} target="_blank" rel="noreferrer">Try it as a candidate</a>
+              <button className="btn ghost" onClick={togglePosted} aria-pressed={!!iv.posted}>{iv.posted ? "Remove from job board" : "List on job board"}</button>
               <button className="btn ghost" onClick={toggleOpen} aria-pressed={iv.is_open === false}>{iv.is_open === false ? "Reopen the link" : "Close to new candidates"}</button>
             </div>
             {iv.is_open === false && <p className="small" style={{ margin: "8px 0 0", width: "100%" }}>This link is closed: new candidates see that it no longer takes applicants. Anyone who already joined can still finish.</p>}

@@ -52,6 +52,8 @@ code { background: var(--sunk); padding: 1px 6px; border-radius: 5px; font-size:
 .shell nav a { color: #C9C2B4; padding: 7px 12px; border-radius: 7px; font-size: 14px; }
 .shell nav a:hover { color: var(--paper); background: #2C2924; }
 .shell nav a[aria-current="page"] { color: var(--paper); background: #34302A; }
+.shell nav .linklike { color: #C9C2B4; padding: 7px 12px; border-radius: 7px; font-size: 14px; background: none; border: 0; cursor: pointer; font: inherit; }
+.shell nav .linklike:hover { color: var(--paper); background: #2C2924; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 600; font-size: 19px; letter-spacing: -0.02em; }
 .brand svg { display: block; }
 .nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 28px; max-width: 1160px; margin: 0 auto; }
