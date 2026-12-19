@@ -108,7 +108,7 @@ class SuggestIn(BaseModel):
 
 def iv_out(iv: models.Interview, n_sessions: int | None = None) -> dict:
     return {"id": iv.id, "slug": iv.slug, "title": iv.title, "job_description": iv.job_description, "language": iv.language,
-            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "created_at": iv.created_at.isoformat(),
+            "duration_min": iv.duration_min, "criteria": iv.criteria, "plan": iv.plan, "role_facts": iv.role_facts or "", "resume_mode": iv.resume_mode or "optional", "is_open": iv.is_open is not False, "created_at": iv.created_at.isoformat(),
             "candidates": n_sessions}
 
 
@@ -137,6 +137,7 @@ class PlanPatch(BaseModel):
     questions: dict[str, str] = {}     # plan item id -> question text
     role_facts: str | None = Field(default=None, max_length=6000)
     resume_mode: str | None = Field(default=None, pattern="^(off|optional|required)$")
+    is_open: bool | None = None
 
 
 @app.patch("/api/interviews/{iid}", dependencies=[Depends(admin)])
@@ -150,6 +151,8 @@ async def api_patch_interview(iid: str, body: PlanPatch):
             iv.role_facts = body.role_facts
         if body.resume_mode is not None:
             iv.resume_mode = body.resume_mode
+        if body.is_open is not None:
+            iv.is_open = body.is_open
         await s.commit()
         return iv_out(iv)
 
@@ -177,8 +180,33 @@ async def api_get_interview(iid: str):
         out.append({"id": x.id, "name": x.candidate_name, "status": x.status, "live": x.token in deps.live, "created_at": x.created_at.isoformat(),
                     "interview_s": round(x.elapsed_s), "recommendation": r.get("recommendation"), "overall": r.get("overall"),
                     "confidence": r.get("confidence"), "evaluation": x.evaluation.status if x.evaluation else None,
-                    "decision": x.evaluation.decision if x.evaluation else "", "flags": x.integrity_flags})
+                    "decision": x.evaluation.decision if x.evaluation else "", "flags": x.integrity_flags,
+                    "scores": {c["criterion_id"]: c.get("score") for c in r.get("criteria", [])}})
     return {**iv_out(iv, len(out)), "sessions": out}
+
+
+@app.get("/api/interviews/{iid}/export.csv", dependencies=[Depends(admin)])
+async def api_export(iid: str):
+    """Every candidate for this role in one sheet: recommendation, decision and the score on each criterion."""
+    import csv
+    import io
+    data = await api_get_interview(iid)
+    crit = data["criteria"]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Candidate", "Status", "Minutes", "AI recommendation", "Overall (1-4)", "Confidence", "Your decision",
+                *[c["name"] for c in crit], "Flags", "Joined"])
+    for x in data["sessions"]:
+        w.writerow([_csv_safe(x["name"]), x["status"], round(x["interview_s"] / 60, 1), x["recommendation"] or "", x["overall"] if x["overall"] is not None else "",
+                    x["confidence"] or "", x["decision"] or "", *[x["scores"].get(c["id"], "") if x["scores"].get(c["id"]) is not None else "" for c in crit],
+                    " ".join(x["flags"] or []), x["created_at"][:16].replace("T", " ")])
+    name = re.sub(r"[^A-Za-z0-9]+", "-", data["title"]).strip("-")[:40] or "interview"
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}-candidates.csv"'})
+
+
+def _csv_safe(v: str) -> str:
+    # A cell starting with = + - @ runs as a formula in a spreadsheet: a candidate's name must stay text.
+    return "'" + v if v and v[0] in "=+-@\t\r" else v
 
 
 @app.get("/api/sessions/{sid}/review", dependencies=[Depends(admin)])
@@ -373,7 +401,8 @@ async def api_join_info(slug: str):
         iv = (await s.execute(select(models.Interview).where(models.Interview.slug == slug))).scalar_one_or_none()
     if not iv:
         raise HTTPException(404, "interview not found")
-    return {"title": iv.title, "duration_min": iv.duration_min, "language": iv.language, "resume_mode": iv.resume_mode or "optional"}
+    return {"title": iv.title, "duration_min": iv.duration_min, "language": iv.language, "resume_mode": iv.resume_mode or "optional",
+            "is_open": iv.is_open is not False}
 
 
 @app.post("/api/join/{slug}")
@@ -382,6 +411,8 @@ async def api_join(slug: str, body: JoinIn):
         iv = (await s.execute(select(models.Interview).where(models.Interview.slug == slug))).scalar_one_or_none()
         if not iv:
             raise HTTPException(404, "interview not found")
+        if iv.is_open is False:
+            raise HTTPException(410, "This interview is no longer taking new candidates.")
         sess = models.Session(interview_id=iv.id, candidate_name=body.name.strip())
         s.add(sess)
         await s.commit()

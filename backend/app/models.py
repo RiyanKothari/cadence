@@ -33,6 +33,8 @@ class Interview(Base):
     # passes every other question to the hiring team rather than guess.
     role_facts: Mapped[str] = mapped_column(Text, default="")
     resume_mode: Mapped[str] = mapped_column(String(10), default="optional")   # off | optional | required
+    # A closed link takes no new candidates; anyone who already joined can still finish.
+    is_open: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     sessions: Mapped[list["Session"]] = relationship(back_populates="interview")
 

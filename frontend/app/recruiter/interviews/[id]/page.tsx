@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Nav from "@/components/Nav";
 import Gate from "@/components/Gate";
-import { api, fmtTime } from "@/lib/api";
+import { API, adminKey, api, fmtTime } from "@/lib/api";
 
 export default function InterviewPage() {
   const { id } = useParams<{ id: string }>();
@@ -18,6 +18,20 @@ export default function InterviewPage() {
   if (!iv) return <><Nav /><Gate><div className="wrap page-head"><p>Loading the interview…</p></div></Gate></>;
   const link = typeof window !== "undefined" ? `${location.origin}/i/${iv.slug}` : "";
   const cmap = Object.fromEntries(iv.criteria.map((c: any) => [c.id, c]));
+  const scored = [...iv.sessions].filter((x: any) => x.recommendation).sort((a: any, b: any) => (b.overall ?? -1) - (a.overall ?? -1));
+  async function toggleOpen() {
+    await api(`/api/interviews/${id}`, { method: "PATCH", admin: true, body: JSON.stringify({ is_open: iv.is_open === false }) });
+    load();
+  }
+  async function exportCsv() {
+    const r = await fetch(`${API}/api/interviews/${id}/export.csv`, { headers: { "X-Admin": adminKey() } });
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = (r.headers.get("Content-Disposition")?.match(/filename="(.+)"/)?.[1]) || "candidates.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
   async function save() {
     await api(`/api/interviews/${id}`, { method: "PATCH", admin: true, body: JSON.stringify({ questions: edit, ...(facts !== null ? { role_facts: facts } : {}), ...(resumeMode !== null ? { resume_mode: resumeMode } : {}) }) });
     setEdit({});
@@ -39,7 +53,9 @@ export default function InterviewPage() {
             <div className="row">
               <button className="btn" onClick={() => { navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy link"}</button>
               <a className="btn ghost" href={link} target="_blank" rel="noreferrer">Try it as a candidate</a>
+              <button className="btn ghost" onClick={toggleOpen} aria-pressed={iv.is_open === false}>{iv.is_open === false ? "Reopen the link" : "Close to new candidates"}</button>
             </div>
+            {iv.is_open === false && <p className="small" style={{ margin: "8px 0 0", width: "100%" }}>This link is closed: new candidates see that it no longer takes applicants. Anyone who already joined can still finish.</p>}
           </div>
 
           <div className="split">
@@ -96,6 +112,34 @@ export default function InterviewPage() {
               {(Object.keys(edit).length > 0 || facts !== null || resumeMode !== null) && <button className="btn primary" onClick={save}>Save changes</button>}
             </div>
           </div>
+          {scored.length > 0 && (
+            <div className="card">
+              <div className="row between wrapflex">
+                <div><h2>Compare candidates</h2><p className="small" style={{ margin: 0 }}>Same criteria, same 1 to 4 scale, sorted by the weighted score. Click a row for the evidence.</p></div>
+                <button className="btn sm" onClick={exportCsv}>Download as CSV</button>
+              </div>
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ marginTop: 10 }}>
+                  <thead><tr><th>Candidate</th>{iv.criteria.map((c: any) => <th key={c.id} className="num" title={c.description}>{c.name}{c.must_have ? " *" : ""}</th>)}<th className="num">Overall</th><th>AI</th><th>You</th></tr></thead>
+                  <tbody>
+                    {scored.map((x: any) => (
+                      <tr key={x.id} className="click" onClick={() => router.push(`/recruiter/sessions/${x.id}`)}>
+                        <td>{x.name}</td>
+                        {iv.criteria.map((c: any) => {
+                          const v = x.scores?.[c.id];
+                          return <td key={c.id} className="num" style={{ background: v == null ? undefined : `color-mix(in srgb, var(--cand) ${v * 18}%, transparent)` }}>{v ?? <span className="dim" title="not reached">–</span>}</td>;
+                        })}
+                        <td className="num"><b>{x.overall ?? "–"}</b></td>
+                        <td><span className={`pill ${x.recommendation}`}>{x.recommendation}</span></td>
+                        <td>{x.decision || <span className="dim">–</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="small dim" style={{ margin: "8px 0 0" }}>* must-have. A dash means the topic was not reached, which never counts against the candidate.</p>
+            </div>
+          )}
         </main>
       </Gate>
     </>

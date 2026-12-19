@@ -264,3 +264,20 @@ def test_a_deployed_server_without_a_recruiter_password_stays_closed(monkeypatch
     main.admin("pässword")                                   # non-ASCII passwords compare without crashing
     with pytest.raises(HTTPException):
         main.admin("wrong")
+
+
+async def test_closing_the_link_and_exporting_candidates(server):
+    async with httpx.AsyncClient(base_url=f"http://{server}", timeout=60) as h:
+        iv = (await h.post("/api/interviews", json={"title": "Backend Engineer", "duration_min": 10})).json()
+        early = (await h.post(f"/api/join/{iv['slug']}", json={"name": "-2+3 Asha"})).json()["token"]
+        await h.patch(f"/api/interviews/{iv['id']}", json={"is_open": False})
+        assert (await h.get(f"/api/join/{iv['slug']}")).json()["is_open"] is False
+        late = await h.post(f"/api/join/{iv['slug']}", json={"name": "Ravi"})
+        assert late.status_code == 410
+        assert (await h.get(f"/api/s/{early}")).status_code == 200            # already joined: can still finish
+        csv = (await h.get(f"/api/interviews/{iv['id']}/export.csv")).text
+        head, row = csv.lstrip("\ufeff").splitlines()[:2]
+        assert all(c["name"] in head for c in iv["criteria"])
+        assert row.startswith("'-2")                                 # a formula-looking name stays text
+        await h.patch(f"/api/interviews/{iv['id']}", json={"is_open": True})
+        assert (await h.post(f"/api/join/{iv['slug']}", json={"name": "Ravi"})).status_code == 200
