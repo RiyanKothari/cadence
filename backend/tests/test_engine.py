@@ -267,3 +267,16 @@ def test_the_question_excerpt_starts_at_the_question_not_mid_word():
     text = "Hi Asha, I'm Maya, an AI interviewer. Thanks for making the time. " * 4 + q
     assert question_part(text, [q]) == q
     assert question_part(text, []).split()[0][0].isupper()
+
+
+def test_model_slips_in_spoken_lines_are_repaired_or_dropped():
+    from types import SimpleNamespace
+    from app.agent.script import render, whole_words, tidy_question
+    ans = "The crashes stopped, and memory stayed flat at about 600 megabytes."
+    assert whole_words("memory stayed flat at about 600 megab", ans).endswith("megabytes")
+    assert tidy_question("Tell about a time you changed your approach.") .startswith("Tell me about")
+    d = SimpleNamespace(act="probe", answer=ans, question="", claim="", gaps=[], reason="",
+                        assessment={"ack": "memory stayed flat at about 60, got it.", "probe": "what did you change next?"})
+    lines = render(d, lang="en-IN")
+    assert not any(" 60," in x for x in lines)                       # a number the candidate never said is not acknowledged
+    assert all(x[:1].isupper() for x in lines)                        # every spoken sentence starts with a capital

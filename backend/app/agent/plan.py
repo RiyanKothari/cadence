@@ -103,8 +103,8 @@ async def build_plan(llm: LLM, title: str, jd: str, language: str, duration_min:
     plan = []
     for c in criteria:
         q = by_c.get(c["id"]) or {}
-        from .script import one_ask
-        question = one_ask(str(q.get("question") or "").strip()) or _template(c, language)
+        from .script import one_ask, tidy_question
+        question = tidy_question(one_ask(str(q.get("question") or "").strip())) or _template(c, language)
         simple = str(q.get("simple") or "").strip()
         if not _usable_question(simple, language):
             simple = question

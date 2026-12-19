@@ -129,6 +129,32 @@ PROTECTED = re.compile(r"\b(health|feeling (well|unwell|sick|ill)|not well|sick|
 _SECOND_ASK = re.compile(r",?\s+and (what|how|which|why|did|was|were|do)\b|,?\s+और\s+(\S+\s+){0,5}(कैसे|क्या|क्यों|किस|कौन)", re.I)
 
 
+_FIX_EN = [(r"^tell about\b", "Tell me about"), (r"^tell a time\b", "Tell me about a time"), (r"^share about\b", "Tell me about"),
+           (r"^explain about\b", "Explain"), (r"^describe about\b", "Describe"), (r"\bcan you tell\b", "Could you tell")]
+
+
+def whole_words(fragment: str, source: str) -> str:
+    """A model's quote of the candidate that stops mid-word ('600 megab') is completed from what they actually said."""
+    f = (fragment or "").strip()
+    if not f or not source:
+        return f
+    i = source.lower().find(f.lower())
+    if i < 0:
+        return f
+    end = i + len(f)
+    while end < len(source) and (source[end].isalnum() or source[end] in "\u0900\u097f" or "\u0900" <= source[end] <= "\u097f"):
+        end += 1
+    return source[i:end]
+
+
+def tidy_question(q: str) -> str:
+    """Small grammar repairs a model makes in English questions: 'Tell about a time' becomes 'Tell me about a time'."""
+    q = " ".join((q or "").split())
+    for rx, rep in _FIX_EN:
+        q = re.sub(rx, rep, q, flags=re.I)
+    return q[:1].upper() + q[1:] if q[:1].isalpha() else q
+
+
 def one_ask(q: str) -> str:
     """'What did you build, and what part was yours?' -> 'What did you build?' A candidate answers one half of a
     double question, and the half they skip then looks like a gap."""
@@ -175,13 +201,20 @@ def neutral_ack(s: str) -> str:
     return s if s[-1] in ".!।" else s + "."
 
 
-def render(d, *, lang: str, name: str = "", minutes: int = 15, seq: int = 0, simple: str = "", ended_by: str = "") -> list[str]:
+def render(d, **kw) -> list[str]:
+    """The sentences Maya speaks for directive `d`, each starting with a capital letter."""
+    return [x[:1].upper() + x[1:] if x[:1].isalpha() else x for x in _render(d, **kw)]
+
+
+def _render(d, *, lang: str, name: str = "", minutes: int = 15, seq: int = 0, simple: str = "", ended_by: str = "") -> list[str]:
     """The sentences Maya speaks for directive `d`."""
     t = T.get(lang, T["en-IN"])
     a = d.assessment or {}
     ack = fit_language(neutral_ack(a.get("ack", "")), lang)
     if ack and d.answer and not _about(ack, d.answer):
         ack = ""                           # an acknowledgement of something they did not say is worse than none
+    if ack and not set(re.findall(r"\d+(?:\.\d+)?", ack)) <= set(re.findall(r"\d+(?:\.\d+)?", d.answer or "")):
+        ack = ""                           # "600 megabytes" acknowledged as "60": a wrong fact is worse than no acknowledgement
     q = d.question
     if d.act == "open":
         first = (" " + name.split()[0]) if name.strip() else ""
@@ -200,7 +233,7 @@ def render(d, *, lang: str, name: str = "", minutes: int = 15, seq: int = 0, sim
         # Never read back a number the candidate did not say: a model rewording "40 percent" as "4 percent" would put a
         # wrong fact in front of the candidate, and a confirmation of it into the evidence.
         if not line.endswith("?") or not set(nums(line)) <= heard or not nums(line):
-            line = t["readback"].format(x=second_person(d.claim))
+            line = t["readback"].format(x=second_person(whole_words(d.claim, d.answer)))
         return [line]
     if d.act == "contradiction":
         key = "contradiction_resume" if a.get("resume") else "contradiction"

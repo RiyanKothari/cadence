@@ -47,6 +47,11 @@ def _said(c: dict, source: str) -> bool:
     return all(present(n) for n in _NUM.findall(val.replace(",", "")))
 
 
+def _whole(q: str, source: str | None) -> str:
+    from .script import whole_words
+    return whole_words(q, source) if source else q
+
+
 def clean(raw: list, turn_id: str, seq: int, topic_id: str, source: str | None = None) -> list[dict]:
     out = []
     for c in raw or []:
@@ -58,7 +63,7 @@ def clean(raw: list, turn_id: str, seq: int, topic_id: str, source: str | None =
             continue
         if source is not None and not _said(c, source):
             continue
-        out.append({"key": key, "value": val[:120], "project": str(c.get("project", ""))[:80], "quote": str(c.get("quote", ""))[:240],
+        out.append({"key": key, "value": val[:120], "project": str(c.get("project", ""))[:80], "quote": _whole(str(c.get("quote", "")), source)[:240],
                     "turn_id": turn_id, "seq": seq, "topic_id": topic_id, "confirmed": None})
     return out[:6]
 
