@@ -80,6 +80,13 @@ export default function Ops() {
                       <tr><td>reconnects (total)</td><td className="num">{d.reconnects_total}</td></tr>
                     </tbody></table>
                   </div>
+                  {d.candidate_feedback && (
+                    <div className="card">
+                      <h3>Candidate experience</h3>
+                      <p className="small" style={{ margin: "8px 0" }}>{d.candidate_feedback.n ? <><b className="num">{d.candidate_feedback.avg} / 5</b> from {d.candidate_feedback.n} candidate{d.candidate_feedback.n === 1 ? "" : "s"}</> : <span className="dim">No ratings yet. Candidates rate the interview after it ends.</span>}</p>
+                      {d.candidate_feedback.n > 0 && <div className="row wrapflex" style={{ gap: 6 }}>{Object.entries(d.candidate_feedback.tags).filter(([, v]: any) => v > 0).map(([k, v]: any) => <span key={k} className="pill">{k.replaceAll("_", " ")} · {v}</span>)}</div>}
+                    </div>
+                  )}
                   <div className="card">
                     <h3>Recommendations</h3>
                     <div className="row wrapflex" style={{ marginTop: 10 }}>

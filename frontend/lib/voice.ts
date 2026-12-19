@@ -13,6 +13,7 @@ export type Events = {
   notice: (text: string, level: string) => void;
   latency: (ms: number) => void;
   ended: (reason: string) => void;
+  question?: (q: string) => void;   // the topic question, kept on screen while the candidate answers
 };
 
 const SR = 16000;
@@ -124,12 +125,15 @@ export class VoiceClient {
         this.ev.lines([...this.lines]);
         this.setPhase("thinking");
         if (m.topics) this.ev.progress(m.topic || 0, m.topics);
+        this.ev.question?.(m.question || "");
         if (m.remaining_s != null) this.ev.clock(m.elapsed_s, m.remaining_s);
         for (const q of this.pendingIntegrity.splice(0)) this.send(q);
         if (m.resume) this.ev.notice("Reconnected. Your interview was saved, and the clock was paused while you were away.", "info");
         break;
       case "ai_start":
         this.utt = m.utt; this.uttDone = false; this.uttStart = 0;
+        if (m.question) this.ev.question?.(m.question);
+        else if (["qa_invite", "qa_answer", "wrap"].includes(m.act)) this.ev.question?.("");
         this.lines.push({ role: "ai", text: "", live: true });
         this.ev.lines([...this.lines]);
         break;
@@ -293,6 +297,11 @@ export class VoiceClient {
 
   endInterview() {
     this.send({ t: "end" });
+  }
+
+  /** "Repeat the question" / "Give me a moment" as buttons, for candidates who would rather not say it. */
+  control(action: "repeat" | "moment") {
+    this.send({ t: "control", action });
   }
 
   stop(close = true) {

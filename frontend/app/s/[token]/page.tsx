@@ -7,6 +7,7 @@ import VoiceLine from "@/components/VoiceLine";
 import Tape, { Seg, TapeKey } from "@/components/Tape";
 import Brand from "@/components/Brand";
 import Receipt from "@/components/Receipt";
+import Feedback from "@/components/Feedback";
 import ResumeStep, { resumeDecided } from "@/components/ResumeStep";
 import PracticeReport from "@/components/PracticeReport";
 import LanguageStep from "@/components/LanguageStep";
@@ -51,6 +52,7 @@ export default function Room() {
   const [note, setNote] = useState<{ text: string; level: string } | null>(null);
   const [lat, setLat] = useState<number[]>([]);
   const [showAll, setShowAll] = useState(false);
+  const [question, setQuestion] = useState("");
   const levels = useRef({ mic: 0, ai: 0 });
   const client = useRef<VoiceClient | null>(null);
   const stopCheck = useRef<null | (() => void)>(null);
@@ -146,6 +148,7 @@ export default function Room() {
       level: (m, a) => (levels.current = { mic: m, ai: a }),
       notice: (text, level) => { setNote({ text, level }); setTimeout(() => setNote(null), 6000); },
       latency: (ms) => setLat((l) => [...l.slice(-19), ms]),
+      question: setQuestion,
       ended: () => setTimeout(() => { proctor.current?.stop(); proctor.current = null; api(`/api/s/${token}`).then(setS).catch(() => {}); setStage("done"); }, 1200),
     });
     client.current = c;
@@ -338,6 +341,7 @@ export default function Room() {
         <h1 style={{ fontSize: 40, margin: "28px 0 10px" }}>Nice work{first ? `, ${first}` : ""}. Here&apos;s how it went.</h1>
         <p>This was your practice run: no company sees it. <a href="/practice">Set up another</a> whenever you like.</p>
         <PracticeReport token={token} />
+        <Feedback token={token} given={s?.feedback_given} />
         <Receipt token={token} />
       </main>
     );
@@ -354,6 +358,7 @@ export default function Room() {
               : s?.end_reason === "candidate_ended"
                 ? "You ended the interview early. That's fine: a person on the hiring team reviews what you covered, and the outcome will appear on this page."
                 : "Your interview is complete. A person on the hiring team reviews every conversation; the outcome will appear on this page."}</p>
+        <Feedback token={token} given={s?.feedback_given} />
         <Receipt token={token} />
       </main>
     );
@@ -380,11 +385,24 @@ export default function Room() {
           {phase === "reconnecting" && <span className="dot pulse" style={{ marginRight: 8 }} />}{status}
         </div>
         <VoiceLine levels={levels} who={who} />
+        {question && lastMaya && lastMaya.text !== question && !lastMaya.text.endsWith(question) && (
+          <div className="panel" style={{ padding: "10px 14px", margin: "0 0 16px", borderLeft: "3px solid var(--maya)" }}>
+            <span className="small dim" style={{ display: "block", marginBottom: 2 }}>The question</span>
+            <span style={{ fontSize: 16 }}>{question}</span>
+          </div>
+        )}
         <div aria-live="polite" style={{ minHeight: 120 }}>
           {lastMaya && <p style={{ fontSize: 24, lineHeight: 1.4, color: "var(--ink)", margin: 0, maxWidth: "none" }}>{lastMaya.text}{lastMaya.interrupted && <span className="small dim"> (you came in here)</span>}</p>}
           {last && last.role === "candidate" && <p style={{ fontSize: 17, color: "var(--cand)", marginTop: 14 }}>You: {last.text}</p>}
           {!lines.length && <p className="dim" style={{ fontSize: 18 }}>Maya will start in a moment.</p>}
         </div>
+        {(phase === "listening" || phase === "speaking") && question && (
+          <div className="row wrapflex" style={{ gap: 8, marginTop: 16 }}>
+            <button className="btn sm" onClick={() => client.current?.control("repeat")} title="Maya says the question again, word for word">Repeat the question</button>
+            {phase === "listening" && <button className="btn sm ghost" onClick={() => client.current?.control("moment")} title="Maya waits quietly while you think">Give me a moment</button>}
+            <span className="small dim">Neither counts against you.</span>
+          </div>
+        )}
         {note && <div className={`notice ${note.level === "warn" ? "warn" : ""}`} style={{ marginTop: 16 }} role="status">{note.text}</div>}
         {pv.warn && <div className="notice warn" style={{ marginTop: 12 }} role="alert">{pv.warn}{pv.warn.startsWith("You left full screen") && <button className="btn sm" style={{ marginLeft: 10 }} onClick={() => proctor.current?.fullscreen()}>Return to full screen</button>}</div>}
       </section>

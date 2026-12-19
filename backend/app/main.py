@@ -299,7 +299,8 @@ async def api_review(sid: str):
                 "tailored": (sess.agent_state or {}).get("tailored", {}),
                 "language": session_lang(sess), "languages_known": sess.languages_known or [],
                 "integrity": integrity.analyze(sess.turns, sess.agent_state or {}, sess.integrity_flags or []),
-                "proctoring": {"mode": iv.proctoring or "basic", "gaze_exempt": bool(sess.gaze_exempt), **integrity.timeline(sess.agent_state or {})}}
+                "proctoring": {"mode": iv.proctoring or "basic", "gaze_exempt": bool(sess.gaze_exempt), **integrity.timeline(sess.agent_state or {})},
+                "feedback": sess.feedback, "controls": (sess.agent_state or {}).get("controls", {})}
         interview = {"id": iv.id, "title": iv.title, "criteria": iv.criteria, "plan": iv.plan, "language": iv.language, "duration_min": iv.duration_min}
         evaluation = {"status": ev.status, "result": ev.result, "decision": ev.decision, "note": ev.decision_note,
                       "candidate_message": ev.candidate_message, "share_feedback": ev.share_feedback,
@@ -434,6 +435,7 @@ async def api_ops():
         ev_status = dict((await s.execute(select(models.Evaluation.status, func.count()).group_by(models.Evaluation.status))).all())
         recent = (await s.execute(select(models.TurnMetric).order_by(models.TurnMetric.created_at.desc()).limit(1000))).scalars().all()
         reconnects = (await s.execute(select(func.coalesce(func.sum(models.Session.reconnects), 0)))).scalar()
+        fb = [f for (f,) in (await s.execute(select(models.Session.feedback).where(models.Session.feedback.is_not(None)))).all() if f]
         recs: dict[str, int] = {}
         for (r,) in (await s.execute(select(models.Evaluation.result).where(models.Evaluation.status == "done"))).all():
             k = (r or {}).get("recommendation", "?")
@@ -444,6 +446,8 @@ async def api_ops():
         stats[name] = {"provider": type(inner).__name__, **getattr(inner, "stats", {}), **({"cache": p.stats} if inner is not p else {})}
     series = [round(m.first_audio_ms) for m in reversed(recent[:60]) if m.first_audio_ms > 0]
     return {"attention": attention(deps, recent, ev_status),"loop_lag": getattr(deps, "loop_lag", {}), "llm_ok": getattr(deps, "llm_ok", None), "live_now": len(deps.live), "sessions": by_status, "evaluations": ev_status, "recommendations": recs, "reconnects_total": reconnects,
+            "candidate_feedback": {"n": len(fb), "avg": round(sum(f["rating"] for f in fb) / len(fb), 2) if fb else None,
+                                   "tags": {t: sum(t in f.get("tags", []) for f in fb) for t in sorted(FEEDBACK_TAGS)}},
             "latency": summarize(list(recent)), "latency_series": series, "counters": dict(deps.counters), "providers": stats,
             "llm": deps.llm.name, "llm_lanes": {**getattr(deps.llm, "inflight", {}), "background_queued": getattr(deps.llm, "waiting_background", 0)},
             "stage_p95_ms": {"stt": pct([m.stt_ms for m in recent if m.stt_ms], .95), "llm_first": pct([m.llm_first_ms for m in recent if m.llm_first_ms], .95),
@@ -502,6 +506,7 @@ async def api_session_public(token: str):
             "language_chosen": sess.language or "", "languages_known": sess.languages_known or [], "title": iv.title, "duration_min": iv.duration_min, "language": iv.language,
             "consented": sess.consent_at is not None, "consent": {"version": consent_version(iv.kind == "practice", iv.proctoring or "basic"), "text": consent_text(iv.kind == "practice", iv.proctoring or "basic")},
             "proctoring": "basic" if iv.kind == "practice" else (iv.proctoring or "basic"), "gaze_exempt": bool(sess.gaze_exempt),
+            "feedback_given": bool(sess.feedback),
             "remaining_s": max(0, round(iv.duration_min * 60 * (1.25 if sess.accommodation else 1) - sess.elapsed_s)),   # same budget the runtime uses
             # Candidates want to know what is being measured. Names and descriptions only: never weights or anchors.
             "assessed_on": [{"name": c["name"], "description": c.get("description", "")} for c in iv.criteria],
@@ -693,6 +698,31 @@ async def api_prefs(token: str, body: PrefsIn):
             sess.gaze_exempt = body.gaze_exempt
         if body.human and sess.human_requested_at is None:
             sess.human_requested_at = dt.datetime.now(dt.timezone.utc)
+        await s.commit()
+    return {"ok": True}
+
+
+FEEDBACK_TAGS = {"felt_natural", "clear_questions", "fair", "too_fast", "talked_over_me", "misheard_me", "tech_trouble", "too_long"}
+
+
+class FeedbackIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    tags: list[str] = Field(default_factory=list, max_length=8)
+    comment: str = Field(default="", max_length=600)
+
+
+@app.post("/api/s/{token}/feedback")
+async def api_feedback(token: str, body: FeedbackIn):
+    """How the interview felt, from the candidate, once it is over. Kept apart from the evaluation: it never reaches
+    the score, and the recruiter sees it only as the candidate's view of the experience."""
+    async with db.session() as s:
+        sess = (await s.execute(select(models.Session).where(models.Session.token == token))).scalar_one_or_none()
+        if not sess:
+            raise HTTPException(404)
+        if sess.status not in ("completed", "abandoned"):
+            raise HTTPException(409, "Feedback opens when the interview is over.")
+        sess.feedback = {"rating": body.rating, "tags": [t for t in body.tags if t in FEEDBACK_TAGS],
+                         "comment": body.comment.strip(), "at": dt.datetime.now(dt.timezone.utc).isoformat()}
         await s.commit()
     return {"ok": True}
 

@@ -237,6 +237,15 @@ export default function Review() {
                 <p className="small dim" style={{ margin: 0 }}>Notes for a person to weigh. None of them changes a score or the recommendation; the candidate was told they are taken.</p>
                 {s.languages_known?.length > 0 && <p className="small dim" style={{ margin: 0 }}>Interviewed in {langName(s.language)}; comfortable in {s.languages_known.map(langName).join(", ")}.</p>}
               </div>
+              {(s.feedback || s.controls?.repeat || s.controls?.moment) && (
+                <div className="card stack" aria-label="Candidate experience">
+                  <div className="row between"><h3>How it felt to the candidate</h3>{s.feedback && <span className="num" style={{ fontWeight: 600 }}>{s.feedback.rating} / 5</span>}</div>
+                  {s.feedback?.tags?.length > 0 && <div className="row wrapflex" style={{ gap: 6 }}>{s.feedback.tags.map((t: string) => <span key={t} className="pill">{t.replaceAll("_", " ")}</span>)}</div>}
+                  {s.feedback?.comment && <p className="small" style={{ margin: 0 }}>&ldquo;{s.feedback.comment}&rdquo;</p>}
+                  {(s.controls?.repeat > 0 || s.controls?.moment > 0) && <p className="small dim" style={{ margin: 0 }}>Pressed &ldquo;Repeat the question&rdquo; {s.controls.repeat || 0}×, &ldquo;Give me a moment&rdquo; {s.controls.moment || 0}×. Neither counts against them.</p>}
+                  <p className="small dim" style={{ margin: 0 }}>The candidate&apos;s view of the interview itself. It is never part of the score.</p>
+                </div>
+              )}
               <div className="card stack">
                 {s.candidate_questions?.length > 0 && (<>
                   <h3>The candidate asked</h3>

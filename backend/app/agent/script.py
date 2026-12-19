@@ -22,6 +22,8 @@ T = {
             "default": "Could you walk me through a specific example of that?",
         },
         "clarify": "Sure, let me put it another way.",
+        "repeat": "Of course. Here's the question again:",
+        "moment": "Of course, take your time. Start whenever you're ready.",
         "redirect": "I'm only able to run the interview questions, so let's keep to those.",
         "redirect_q": "Hold that thought: I'll leave time at the end for your questions.",
         "empty": "Sorry, I didn't catch that. Could you say it again?",
@@ -56,6 +58,8 @@ T = {
             "default": "क्या आप इसका कोई ठोस उदाहरण दे सकते हैं?",
         },
         "clarify": "ज़रूर, मैं दूसरे तरीके से पूछती हूँ।",
+        "repeat": "ज़रूर, मैं सवाल दोबारा पूछती हूँ:",
+        "moment": "ज़रूर, आराम से सोच लीजिए। जब तैयार हों, बोलना शुरू कर दीजिए।",
         "qa_fact_lead": "रोल की जानकारी में लिखा है:",
         "redirect": "मैं सिर्फ़ इंटरव्यू के सवाल पूछ सकती हूँ, तो चलिए उन्हीं पर रहते हैं।",
         "redirect_q": "यह सवाल थोड़ी देर के लिए रख लीजिए, आख़िर में मैं आपके सवालों के लिए समय रखूँगी।",
@@ -336,6 +340,10 @@ def _render(d, *, lang: str, practice: bool = False, name: str = "", minutes: in
         return [t[key].format(a=d.gaps[0] if d.gaps else "one thing", b=d.gaps[1] if len(d.gaps) > 1 else "another")]
     if d.act == "clarify":
         return [t["clarify"], simple or q]
+    if d.act == "repeat":                  # the candidate pressed "Repeat the question": the same words, not a rewording
+        return [t["repeat"], q] if q else [t["moment"]]
+    if d.act == "moment":
+        return [t["moment"]]
     if d.act == "redirect":
         lead = t["redirect_q"] if "candidate_question" in d.reason or "outside" in d.reason else t["redirect"]
         return [lead, q]

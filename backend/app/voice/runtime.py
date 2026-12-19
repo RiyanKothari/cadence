@@ -25,7 +25,10 @@ from sqlalchemy.orm import selectinload
 from .. import db, models
 from ..agent.brain import BACKCHANNEL, Directive, apply_directive, words
 from ..agent.plan import initial_state
-from ..agent.script import T, render
+from ..agent.script import T, one_ask, render
+
+# Acts that put the topic's question in front of the candidate: the screen keeps it pinned while they answer.
+QUESTION_ACTS = {"open", "next", "skip_audio", "repeat", "resume", "human_ack", "redirect"}
 from ..config import get_settings
 from ..deps import Deps
 from .vad import SR, Endpointer
@@ -277,6 +280,7 @@ class LiveSession:
         self.tasks.append(asyncio.create_task(self.ticker()))
         try:
             await self.send({"t": "ready", "resume": self.reconnect and self.seq > 0, "budget_s": self.budget,
+                             "question": one_ask(self.st.get("last_question", "")) if not self.st.get("qa") else "",
                              "elapsed_s": round(self.elapsed, 1), "remaining_s": max(0, round(self.budget - self.elapsed)),
                              "history": await self.history(), "topics": len(self.st["order"]),
                              "topic": len(self.st.get("covered", [])) + (1 if self.st.get("current") else 0)})
@@ -390,6 +394,8 @@ class LiveSession:
                 if len(ev) < 300:
                     ev.append({"kind": m["kind"], "ms": num("ms", 3_600_000), "count": num("count", 10_000),
                                "detail": str(m.get("detail") or "")[:60], "at_s": round(self.elapsed, 1)})
+        elif t == "control" and m.get("action") in ("repeat", "moment"):
+            await self.control(m["action"])
         elif t == "ping":
             await self.send({"t": "pong", "ts": m.get("ts")})
 
@@ -741,7 +747,8 @@ class LiveSession:
         self.pb = pb
         end_at = m.get("end_at") or _now()
         t_start = _now()
-        await self.send({"t": "ai_start", "utt": pb.utt, "act": d.act})
+        shown = one_ask(d.question) if d.act in QUESTION_ACTS and d.question else ""
+        await self.send({"t": "ai_start", "utt": pb.utt, "act": d.act, **({"question": shown} if shown else {})})
         tasks = [asyncio.create_task(self._tts(x, lang)) for x in sents]     # all at once: cached lines return instantly
         try:
             for i, (sent, task) in enumerate(zip(sents, tasks)):
@@ -849,7 +856,7 @@ class LiveSession:
             if self.elapsed >= self.budget + 20 or (self.elapsed >= self.budget and not busy):
                 await self.force_wrap()
                 continue
-            ref = max(self.last_voice_at, self.play_cursor)
+            ref = max(self.last_voice_at, self.play_cursor, getattr(self, "moment_until", 0.0))
             if not busy and now - ref > self.nudge_after:
                 self.last_voice_at = now
                 self.nudges_q += 1
@@ -858,6 +865,27 @@ class LiveSession:
                     return
                 if self.nudges_q <= 2:
                     self.think = asyncio.create_task(self.nudge())
+
+    async def control(self, action: str) -> None:
+        """A button instead of a spoken request: "Repeat the question" or "Give me a moment". Neither is ever held
+        against the candidate; both are in the transcript so a reviewer sees why Maya spoke."""
+        if self.st.get("wrapped") or self.close_after_play or self.st.get("qa"):
+            return
+        if (self.think is not None and not self.think.done()) or self.inflight or self.ep.speaking:
+            return                                # Maya is already working on an answer: the button would talk over it
+        used = self.st.setdefault("controls", {"repeat": 0, "moment": 0})
+        if used.get(action, 0) >= (4 if action == "repeat" else 3):
+            await self.send({"t": "notice", "level": "info", "text": "Take your time; just start talking when you're ready."})
+            return
+        used[action] = used.get(action, 0) + 1
+        if self.ai_playing():
+            await self.interrupt("client")
+        q = self.st.get("last_question", "")
+        d = Directive(action, q, self.st.get("current") or "", reason=f"candidate pressed '{'Repeat the question' if action == 'repeat' else 'Give me a moment'}'")
+        if action == "moment":
+            self.nudges_q = 0
+            self.moment_until = _now() + 45       # no "take your time" nudge while they think
+        self.think = asyncio.create_task(self.reply(d, {}))
 
     async def nudge(self) -> None:
         self.st["nudge_q"] = self.nudges_q
