@@ -653,6 +653,15 @@ class LiveSession:
         lang = self._lang()
         sents = render(d, lang=lang, name=self.name, minutes=self.interview["duration_min"], seq=self.seq,
                        simple=self._plan_item(d.topic_id or self.st.get("current")).get("simple", ""), ended_by=self._ended_by(d))
+        # The same acknowledgement twice in one interview sounds like a recording: say each one once.
+        said_acks = self.st.setdefault("acks", [])
+        if len(sents) > 1 and re.search(r",\s*(got it|समझ गई)[.।]?$", sents[0], re.I):
+            key = re.sub(r"\W+", " ", sents[0].lower()).strip()
+            if key in said_acks:
+                sents = sents[1:]
+            else:
+                said_acks.append(key)
+                del said_acks[:-30]
         turn = await self.add_turn("ai", "", act=d.act, topic_id=d.topic_id, started_s=round(self.elapsed, 1))
         pb = Playback(uuid.uuid4().hex[:10], turn.id)
         pb.act = d.act

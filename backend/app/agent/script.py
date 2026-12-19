@@ -152,6 +152,9 @@ def tidy_question(q: str) -> str:
     q = " ".join((q or "").split())
     for rx, rep in _FIX_EN:
         q = re.sub(rx, rep, q, flags=re.I)
+    if re.match(r"(describe|tell|walk|share|explain|give|talk)\b", q, re.I) and q.endswith("?") and q.count("?") == 1 \
+            and not re.search(r"\b(what|how|why|which|who|when|where)\b", q, re.I):
+        q = q[:-1] + "."                  # "Describe a bug you debugged?" is a request, not a question
     return q[:1].upper() + q[1:] if q[:1].isalpha() else q
 
 
@@ -190,7 +193,7 @@ def fit_language(s: str, lang: str) -> str:
 
 
 def neutral_ack(s: str) -> str:
-    s = _clean_line(s, 140)
+    s = re.sub(r"\s*([,;])(?:\s*[,;])+", r"\1", _clean_line(s, 140))   # "diffed them,, got it" reads as a glitch
     if NEGATION.search(s):
         return ""                          # "you described no work" is a judgement, however it is phrased
     head = re.sub(r",?\s*(got it|noted|okay|ok|समझ गई|समझ गया)[.!।]?$", "", s, flags=re.I).strip(" ,.")

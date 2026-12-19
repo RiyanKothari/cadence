@@ -104,3 +104,17 @@ def test_a_unanimous_one_is_confident_and_rejects():
     rows, _ = combine(iv, samples, {}, {}, [])
     assert all(r["confidence"] == "high" for r in rows)
     assert recommend(rows, 300, [])[0] == "reject"
+
+
+def test_a_topic_never_asked_is_not_scored_as_a_failure():
+    # The candidate stopped after the first topic. The model, asked about every criterion, gives the others a 1.
+    plan = [{"id": f"p{i}", "criterion_id": c["id"]} for i, c in enumerate(CR)]
+    state = {"order": [p["id"] for p in plan], "covered": [], "current": "p0"}
+    samples = [[{"criterion_id": c["id"], "score": 3 if i == 0 else 1, "rationale": "r",
+                 "evidence": [{"turn_id": "t1", "quote": "cut p95 latency from 900 to 120 milliseconds"}] if i == 0 else []}
+                for i, c in enumerate(CR)]] * 3
+    rows, _ = combine(INTERVIEW, samples, CANDS, state, plan)
+    assert rows[0]["score"] == 3
+    assert all(r["score"] is None and r["status"] == "not_reached" for r in rows[1:])
+    rec, *_ = recommend(rows, 200, [])
+    assert rec != "reject"

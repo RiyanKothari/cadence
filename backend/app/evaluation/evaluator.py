@@ -149,6 +149,12 @@ def _find(sample: list, c: dict) -> dict | None:
 
 def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: dict, state: dict, plan: list) -> tuple[list[dict], dict]:
     skipped_crit = {p["criterion_id"] for p in plan if p["id"] in set(state.get("skipped", []))}
+    # Topics Maya never asked about because the interview ended early (a stop, a lost connection, silence) are not
+    # reached either. A model asked to score them anyway gives 1s for silence, and that would read as failure.
+    asked = set(state.get("covered", [])) | ({state["current"]} if state.get("current") else set())
+    if state.get("order"):
+        never = {p["criterion_id"] for p in plan if p["id"] in set(state["order"]) and p["id"] not in asked}
+        skipped_crit |= {c for c in never if c not in {p["criterion_id"] for p in plan if p["id"] in asked}}
     out, dropped_total, unsupported = [], 0, 0
     for c in interview.criteria:
         per_sample, missing_by_sample = [], []
@@ -167,8 +173,9 @@ def combine(interview: models.Interview, samples: list[list[dict]], cand_by_id: 
         scores = [s for s, _, _ in per_sample if s is not None]
         row = {"criterion_id": c["id"], "name": c["name"], "weight": c["weight"], "must_have": c["must_have"],
                "score": None, "confidence": "low", "rationale": "", "evidence": [], "status": "insufficient"}
-        if c["id"] in skipped_crit and not scores:
-            row.update(status="not_reached", rationale="The interview ran out of time before this topic. This is not held against the candidate.")
+        backed_up = [s for s, ev, _ in per_sample if s is not None and s >= 2 and ev]
+        if c["id"] in skipped_crit and len(backed_up) * 2 <= len(samples):
+            row.update(status="not_reached", rationale="The interview did not reach this topic, so it is not scored and not held against the candidate.")
         elif len(scores) * 2 > len(samples) or (len(samples) == 1 and scores):
             med = statistics.median(scores)
             sc = int(round(med))
