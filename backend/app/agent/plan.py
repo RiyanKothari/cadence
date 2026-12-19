@@ -59,6 +59,8 @@ def _usable_question(q: str, language: str) -> bool:
     if language == "hi-IN":
         if re.search(r"तुम|बताओ|करो\b|सोचो", q):
             return False                   # an interviewer addresses a candidate as आप, never तुम
+    if language == "hi-IN" and "?" not in q and not re.search(r"बताइए|समझाइए|बताएँ|बताएं|बताइये|(?<![\u0900-\u097F])(कैसे|क्या|क्यों|कौन|कौनसा|कौन सा|किस|किसने|किसे|कब|कहाँ)(?![\u0900-\u097F])", q):
+        return False                       # "एक बार आपको ... सीखना पड़ा था." is a statement: the candidate hears no question
     return not re.search(r"\b(age|married|religion|caste|pregnan\w*|gender|disabilit\w*)\b", q, re.I)
 
 

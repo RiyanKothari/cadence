@@ -56,6 +56,7 @@ T = {
             "default": "क्या आप इसका कोई ठोस उदाहरण दे सकते हैं?",
         },
         "clarify": "ज़रूर, मैं दूसरे तरीके से पूछती हूँ।",
+        "qa_fact_lead": "रोल की जानकारी में लिखा है:",
         "redirect": "मैं सिर्फ़ इंटरव्यू के सवाल पूछ सकती हूँ, तो चलिए उन्हीं पर रहते हैं।",
         "redirect_q": "यह सवाल थोड़ी देर के लिए रख लीजिए, आख़िर में मैं आपके सवालों के लिए समय रखूँगी।",
         "empty": "माफ़ कीजिए, मैं सुन नहीं पाई। क्या आप दोबारा बोलेंगे?",
@@ -183,6 +184,10 @@ def tidy_question(q: str) -> str:
 def one_ask(q: str) -> str:
     """'What did you build, and what part was yours?' -> 'What did you build?' A candidate answers one half of a
     double question, and the half they skip then looks like a gap."""
+    parts = re.split(r"(?<=\?)\s+", (q or "").strip())
+    if len(parts) > 1 and "?" in parts[1] and len(parts[0].split()) >= 4:
+        # "What did you learn recently? What made you curious about it?": two questions; ask the first.
+        q = parts[0]
     m = _SECOND_ASK.search(q or "")
     if not m or m.start() < 12:
         return q
@@ -192,6 +197,17 @@ def one_ask(q: str) -> str:
 
 
 _STOPW = {"that", "this", "with", "your", "you", "got", "noted", "okay", "right", "about", "what", "have", "from", "they", "were", "mentioned", "worked"}
+
+
+def content_words(t: str) -> set[str]:
+    return {w[:5] for w in re.findall(r"[a-z0-9\u0900-\u0CFF]{4,}", (t or "").lower()) if w not in _STOPW and w not in
+            {"specific", "specifically", "exactly", "could", "would", "describe", "please", "which", "there", "something"}}
+
+
+def _overlap(a: str, b: str) -> float:
+    """Share of a's content words that b also uses."""
+    x, y = content_words(re.sub(rf",?\s*(got it|{_ACKS})[.!।]?$", "", a or "", flags=re.I)), content_words(b)
+    return len(x & y) / len(x) if x else 0.0
 
 
 def _about(ack: str, answer: str) -> bool:
@@ -212,21 +228,27 @@ def fit_language(s: str, lang: str) -> str:
     if lang == "en-IN" or lang not in LANGS:
         return s
     if lang != "hi-IN":
-        return re.sub(r",?\s*(got it|noted|okay|ok)[.!]?$", ", " + LANGS[lang]["ack"], s.strip(), flags=re.I)
+        s = re.sub(r",?\s*(got it|noted|okay|ok)[.!]?$", ", " + LANGS[lang]["ack"], s.strip(), flags=re.I)
+        return re.sub(r"\s*[।.!?]+\s*,", ",", s)
     s = re.sub(r",?\s*(got it|noted|okay|ok)[.!]?$", ", समझ गई।", s.strip(), flags=re.I)
-    return s.replace("समझ गया", "समझ गई").replace("समझा।", "समझ गई।")
+    s = s.replace("समझ गया", "समझ गई").replace("समझा।", "समझ गई।")
+    return re.sub(r"\s*[।.!?]+\s*,", ",", s)        # "ठीक करती हूँ।, समझ गई" read the stop aloud as a pause mid-line
 
 
 def neutral_ack(s: str) -> str:
     s = re.sub(r"\s*([,;])(?:\s*[,;])+", r"\1", _clean_line(s, 140))   # "diffed them,, got it" reads as a glitch
     if NEGATION.search(s):
         return ""                          # "you described no work" is a judgement, however it is phrased
-    head = re.sub(rf",?\s*(got it|noted|okay|ok|समझ गया|{_ACKS})[.!।]?$", "", s, flags=re.I).strip(" ,.")
+    head = re.sub(rf",?\s*(got it|noted|okay|ok|i see|समझ गया|{_ACKS})[.!।]?$", "", s, flags=re.I).strip(" ,.")
     if len(head.split()) < 2:
         return ""                          # "missing, got it." says nothing about what they said
+    if head.count(",") >= 2:
+        return ""                          # "Kubernetes, Kafka, Redis, CI/CD, got it" is a list read back, not listening
+    if re.search(r"\b(I|I'm|I'd|my|me|we|our|us)\b", head, re.I) or re.search(r"(?<![\u0900-\u0CFF])(मैं|मैंने|मेरा|मेरे|मेरी|हम|हमने|हमारा)(?![\u0900-\u0CFF])|हूँ|हूं", head):
+        return ""                          # Maya repeating "we used best practices" in the first person speaks as the candidate
     if not s or "?" in s or len(s.split()) > 14 or JUDGING.search(s) or META.search(s) or PROTECTED.search(s):
         return ""
-    return s if s[-1] in ".!।" else s + "."
+    return s if s[-1] in ".!।" else s + ("।" if re.search(r"[\u0900-\u097F]$", s) else ".")
 
 
 PRACTICE_T = {   # a practice run has no hiring team: the lines that mention one say what is true instead
@@ -283,9 +305,13 @@ def _render(d, *, lang: str, practice: bool = False, name: str = "", minutes: in
         m = re.match(rf"(.*?)(,\s*(?:got it|{_ACKS})[.।]?)$", ack, re.I)
         if m:
             ack = whole_words(m.group(1), d.answer) + m.group(2)
+    if ack and "quality" in a and a["quality"] <= 1 and d.act in ("probe", "next"):
+        ack = ""                           # "We used best practices and agile, got it" sounds like accepting a non-answer
+    if ack and d.act == "probe" and _overlap(ack, a.get("probe", "")) >= 0.5:
+        ack = ""                           # "Split the job, got it. What did you do to split the job?" says it twice
     if ack and not set(re.findall(r"\d+(?:\.\d+)?", ack)) <= set(re.findall(r"\d+(?:\.\d+)?", d.answer or "")):
         ack = ""                           # "600 megabytes" acknowledged as "60": a wrong fact is worse than no acknowledgement
-    q = d.question
+    q = one_ask(d.question) if d.act in ("open", "next") else d.question    # plans made before the rule are spoken by it too
     if d.act == "open":
         first = (" " + name.split()[0]) if name.strip() else ""
         return [t["open"].format(name=first, minutes=minutes), q]
@@ -325,6 +351,8 @@ def _render(d, *, lang: str, practice: bool = False, name: str = "", minutes: in
     if d.act == "qa_answer":
         fact = _clean_line(a.get("fact", ""), 400)
         line = fact if fact else (t["qa_pay"] if a.get("pay") else t["qa_pass"])
+        if fact and lang != "en-IN" and not in_language(fact, lang) and t.get("qa_fact_lead"):
+            line = t["qa_fact_lead"] + " " + fact     # the recruiter wrote the fact in English: say so, then read it as written
         if fact and fact[-1] not in ".!?।":
             line += "."
         return [line, t["qa_wrap"] if a.get("last") else t["qa_more"]]

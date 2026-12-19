@@ -31,8 +31,17 @@ DONE = re.compile(r"^\W*(no|nope|nothing|none|not really|no questions?|that'?s (
                   r"नहीं|कुछ नहीं|जी नहीं|बस इतना ही|और कुछ नहीं|" + DONE_INDIC + r")(?![\w\u0900-\u0CFF])", re.I)   # \b fails after a Hindi vowel sign
 
 
+# A Hindi question about an English role fact: the words candidates use, mapped to the English the recruiter wrote.
+INDIC = {"हाइब्रिड": "hybrid", "रिमोट": "remote", "ऑफिस": "office", "दफ़्तर": "office", "दफ्तर": "office", "लोकेशन": "location",
+         "शहर": "city", "घर": "wfh", "सैलरी": "salary", "वेतन": "salary", "तनख्वाह": "salary", "तनख़्वाह": "salary", "स्टाइपेंड": "stipend",
+         "पैकेज": "package", "राउंड": "round", "प्रक्रिया": "process", "अगला": "next", "अगले": "next", "नतीजा": "result", "जवाब": "hear",
+         "टीम": "team", "मैनेजर": "manager", "शिफ्ट": "shift", "समय": "hours", "घंटे": "hours", "वीकेंड": "weekend", "जॉइनिंग": "joining",
+         "बेंगलुरु": "bengaluru", "बैंगलोर": "bengaluru", "पायथन": "python", "जावा": "java"}
+
+
 def _terms(text: str) -> set[str]:
     out = set()
+    text = " ".join([text] + [en for hi, en in INDIC.items() if hi in (text or "")])
     for w in re.findall(r"[a-z0-9]+", text.lower()):
         if w in STOP or len(w) < 2:
             continue

@@ -705,17 +705,27 @@ class LiveSession:
         if d.act == "probe" and sents and norm(sents[-1]):
             # Never the same follow-up twice on one topic: the candidate already heard it and did not have more to say
             # to it. The next most useful kind of follow-up is asked instead.
-            from ..agent.script import generic_probe, probe_kind_of
+            from ..agent.script import _overlap, generic_probe, probe_kind_of
             topic = d.topic_id or self.st.get("current") or ""
             said = self.st.setdefault("probe_lines", {}).setdefault(topic, [])
             kinds = self.st.setdefault("probe_kinds", {}).setdefault(topic, [])
-            if norm(sents[-1]) in said or norm(sents[-1]) in norm(self.last_ai_text or "") or probe_kind_of(sents[-1], lang) in kinds:
+            reworded = any(_overlap(sents[-1], x) >= 0.6 for x in said) or _overlap(sents[-1], d.question or "") >= 0.9
+            # ("Which microservice did you target?" twice, or the topic's own question asked again as a follow-up)
+            if norm(sents[-1]) in said or norm(sents[-1]) in norm(self.last_ai_text or "") or probe_kind_of(sents[-1], lang) in kinds or reworded:
                 alt = generic_probe(d.gaps, lang, avoid={probe_kind_of(x, lang) for x in said} | set(kinds))
                 sents = [x for x in sents[:-1] if x] + [alt]
-            said.append(norm(sents[-1]))
+            recent = self.st.setdefault("generic_recent", [])
             k = probe_kind_of(sents[-1], lang)
-            if k and k not in kinds:
-                kinds.append(k)
+            if k and k in recent[-2:]:
+                # The same fixed follow-up on topic after topic sounds like a recording: rotate across the interview.
+                alt = generic_probe(d.gaps, lang, avoid={probe_kind_of(x, lang) for x in said} | set(kinds) | set(recent[-2:]))
+                sents, k = [x for x in sents[:-1] if x] + [alt], probe_kind_of(alt, lang)
+            said.append(norm(sents[-1]))
+            if k:
+                recent.append(k)
+                del recent[:-4]
+                if k not in kinds:
+                    kinds.append(k)
         # The same acknowledgement twice in one interview sounds like a recording: say each one once.
         said_acks = self.st.setdefault("acks", [])
         if len(sents) > 1 and re.search(r",\s*(got it|समझ गई)[.।]?$", sents[0], re.I):
