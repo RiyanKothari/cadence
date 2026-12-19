@@ -98,7 +98,9 @@ def talking_points(profile: dict, academics: dict | None, job_text: str, answers
             continue
         points.append({"kind": "project", "label": p.get("name", "")[:60], "keys": keys, "resume_line": p.get("quote", "")[:200],
                        "has_metric": bool(p.get("metrics"))})
-    for sk in (profile or {}).get("skills", [])[:10]:
+    skills = [sk for sk in (profile or {}).get("skills", [])[:12] if _words(sk)]
+    job_skills = [sk for sk in skills if _words(sk) & job_w]
+    for sk in (job_skills if job_w else skills[:5]):      # the skills the job asks for, not every keyword on the resume
         keys = _words(sk)
         if keys:
             points.append({"kind": "skill", "label": sk[:40], "keys": keys, "resume_line": "", "has_metric": False})
@@ -163,11 +165,13 @@ def tips(d: dict, points: list[dict], lang: str) -> list[str]:
         out.append("You said 'we' far more than 'I'. Interviewers need to hear what you did yourself.")
     missed = [p for p in points if not p["mentioned"] and p["kind"] == "project"]
     if missed:
-        out.append(f"You never mentioned {missed[0]['label']} from your resume. Have one story about it ready.")
+        m = missed[0]
+        out.append(f"You never mentioned {m['label']} from your resume{', and the job asks for it' if m['job_relevant'] else ''}. "
+                   "Have one story about it ready, and bring it up yourself.")
     vague = [p for p in points if p["mentioned"] and not p["with_specifics"] and p["resume_had_numbers"]]
     if vague:
         out.append(f"Your resume gives numbers for {vague[0]['label']}, but you didn't say them aloud. Use them.")
-    job_gaps = [p for p in points if p["job_relevant"] and not p["mentioned"]]
+    job_gaps = [p for p in points if p["job_relevant"] and not p["mentioned"] and not (missed and p["label"] == missed[0]["label"])]
     if job_gaps:
         out.append(f"The job mentions {job_gaps[0]['label']}, which is on your resume, and it never came up. Bring it up yourself.")
     return out[:6]

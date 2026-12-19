@@ -67,7 +67,7 @@ export default function Receipt({ token }: { token: string }) {
         </div>
         {confirm && (
           <div className="notice bad" style={{ marginTop: 12 }} role="alertdialog" aria-label="Confirm withdrawal">
-            <p style={{ margin: "0 0 10px", color: "var(--ink)" }}>This deletes your recording and transcript. The hiring team will only see that you withdrew. It can&apos;t be undone.</p>
+            <p style={{ margin: "0 0 10px", color: "var(--ink)" }}>This deletes your recording and transcript{r.practice ? ", and your report with them" : ". The hiring team will only see that you withdrew"}. It can&apos;t be undone.</p>
             <div className="row">
               <button className="btn sm danger" disabled={busy} onClick={withdraw}>{busy ? "Deleting…" : "Delete my recording and transcript"}</button>
               <button className="btn sm" onClick={() => setConfirm(false)}>Keep it</button>
