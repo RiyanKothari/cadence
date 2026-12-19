@@ -233,14 +233,20 @@ export default function Room() {
       </main>
     );
 
+  if (stage === "done" && s?.status === "withdrawn")
+    return (   // the receipt itself says what withdrawal deleted
+      <main className="narrow fade-in" style={{ paddingTop: "8vh", paddingBottom: 64 }}>
+        <Brand />
+        <Receipt token={token} />
+      </main>
+    );
+
   if (stage === "done")
     return (
       <main className="narrow fade-in" style={{ paddingTop: "8vh", paddingBottom: 64 }}>
         <Brand />
-        <h1 style={{ fontSize: 40, margin: "28px 0 10px" }}>{s?.status === "withdrawn" ? "Your consent is withdrawn." : `Thank you${first ? `, ${first}` : ""}.`}</h1>
-        <p>{s?.status === "withdrawn"
-          ? "Your recording and transcript are deleted. The hiring team sees only that an interview took place and was withdrawn."
-          : s?.end_reason === "disconnected"
+        <h1 style={{ fontSize: 40, margin: "28px 0 10px" }}>Thank you{first ? `, ${first}` : ""}.</h1>
+        <p>{s?.end_reason === "disconnected"
             ? "We lost the connection for more than ten minutes, so the interview was closed with what you had covered. The hiring team can see that it ended this way, and topics you didn't reach are not counted against you. If you'd like to finish, ask them for a new link."
             : s?.end_reason === "no_response"
               ? "We didn't hear anything for a while, so the interview was closed. The hiring team can see that it ended this way. If something went wrong with your microphone, ask them for a new link."
