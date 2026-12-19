@@ -350,6 +350,9 @@ async def score(llm: LLM, interview, turns: list, state: dict, flags: list, k: i
 
 async def save_result(session_id: str, result: dict, merge: bool = False) -> None:
     async with db.session() as s:
+        sess = await s.get(models.Session, session_id)
+        if sess is None or sess.status == "withdrawn":
+            return    # consent was withdrawn while this was being scored: the result quotes words that no longer exist
         ev = (await s.execute(select(models.Evaluation).where(models.Evaluation.session_id == session_id))).scalar_one_or_none()
         if not ev:
             ev = models.Evaluation(session_id=session_id)

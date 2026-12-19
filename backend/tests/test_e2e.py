@@ -212,3 +212,55 @@ async def test_odd_client_messages_do_not_end_the_interview(server):
     await c.ws.send('{"t":"ping","ts":1}')
     await c.wait(lambda: c.of("pong"))
     await c.close()
+
+
+async def test_scoring_guards_and_withdrawal_during_scoring(server):
+    from app.evaluation.evaluator import save_result
+    iv, tok = await make_interview(server)
+    c = Cand(server, tok)
+    await c.connect()
+    await c.wait_ai_done(1)
+    async with httpx.AsyncClient(base_url=f"http://{server}", timeout=30) as h:
+        sid = (await h.get(f"/api/interviews/{iv['id']}")).json()["sessions"][0]["id"]
+        assert (await h.post(f"/api/sessions/{sid}/evaluate")).status_code == 409          # still live: nothing to score yet
+        assert (await h.post("/api/sessions/nope/evaluate")).status_code == 404
+        await run_to_end(c)
+        await c.close()
+        for _ in range(60):
+            rev = (await h.get(f"/api/sessions/{sid}/review")).json()
+            if rev["evaluation"] and rev["evaluation"]["status"] == "done":
+                break
+            await asyncio.sleep(0.25)
+        crit = rev["evaluation"]["result"]["criteria"]
+        zero = {"criteria": [{"criterion_id": r["criterion_id"], "weight": 0} for r in crit]}
+        assert (await h.post(f"/api/sessions/{sid}/whatif", json=zero)).status_code == 422
+        bad = {"criteria": [{"criterion_id": crit[0]["criterion_id"], "weight": "heavy"}]}
+        assert (await h.post(f"/api/sessions/{sid}/whatif", json=bad)).status_code == 422
+        await h.post(f"/api/s/{tok}/withdraw")
+        await save_result(sid, {"criteria": [], "recommendation": "advance"})               # a scoring run that finishes late
+        assert (await h.get(f"/api/sessions/{sid}/review")).json()["evaluation"] is None
+        assert (await h.post(f"/api/sessions/{sid}/evaluate")).status_code == 409
+
+
+async def test_blank_criterion_rows_fall_back_to_proposed_criteria(server):
+    async with httpx.AsyncClient(base_url=f"http://{server}", timeout=60) as h:
+        iv = (await h.post("/api/interviews", json={"title": "Backend Engineer", "duration_min": 10,
+                                                     "criteria": [{"name": "  ", "description": ""}]})).json()
+        assert len(iv["criteria"]) >= 3 and len(iv["plan"]) == len(iv["criteria"])
+
+
+def test_a_deployed_server_without_a_recruiter_password_stays_closed(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from app import main
+    from app.config import get_settings
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "admin_password", "")
+    monkeypatch.setattr(cfg, "database_url", "postgresql+asyncpg://x/y")
+    with pytest.raises(HTTPException) as e:
+        main.admin("")
+    assert e.value.status_code == 503
+    monkeypatch.setattr(cfg, "admin_password", "pässword")
+    main.admin("pässword")                                   # non-ASCII passwords compare without crashing
+    with pytest.raises(HTTPException):
+        main.admin("wrong")

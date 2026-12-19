@@ -74,22 +74,26 @@ app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in get_setting
 
 
 def admin(x_admin: str = Header(default="")) -> None:
-    pw = get_settings().admin_password
-    if pw and not secrets.compare_digest(x_admin, pw):
+    cfg = get_settings()
+    pw = cfg.admin_password
+    if not pw and not cfg.database_url.startswith("sqlite"):
+        # A deployed server without a recruiter password would open every transcript to anyone with the URL.
+        raise HTTPException(503, "The recruiter password (ADMIN_PASSWORD) is not set on this server.")
+    if pw and not secrets.compare_digest(x_admin.encode(), pw.encode()):
         raise HTTPException(401, "recruiter password required")
 
 
 # --------------------------------------------------------------------------------------------- recruiter
 class CriterionIn(BaseModel):
-    name: str
-    description: str = ""
+    name: str = Field(default="", max_length=200)
+    description: str = Field(default="", max_length=2000)
     weight: int = 3
     must_have: bool = False
 
 
 class InterviewIn(BaseModel):
     title: str = Field(min_length=2, max_length=200)
-    job_description: str = ""
+    job_description: str = Field(default="", max_length=20000)
     language: str = "en-IN"
     duration_min: int = Field(default=15, ge=5, le=45)
     criteria: list[CriterionIn] = []
@@ -116,9 +120,10 @@ async def api_suggest(body: SuggestIn):
 @app.post("/api/interviews", dependencies=[Depends(admin)])
 async def api_create_interview(body: InterviewIn):
     llm = get_deps().llm
-    crit = normalize_criteria([c.model_dump() for c in body.criteria]) if body.criteria else await suggest_criteria(llm, body.title, body.job_description)
     if body.language not in ("en-IN", "hi-IN"):
         raise HTTPException(400, "language must be en-IN or hi-IN")
+    # Blank rows left in the form are dropped; if nothing is left, the criteria are proposed from the role as if none were given.
+    crit = normalize_criteria([c.model_dump() for c in body.criteria]) or await suggest_criteria(llm, body.title, body.job_description)
     plan = await build_plan(llm, body.title, body.job_description, body.language, body.duration_min, crit)
     iv = models.Interview(slug=secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")[:8], title=body.title, job_description=body.job_description,
                           language=body.language, duration_min=body.duration_min, criteria=crit, plan=plan, role_facts=body.role_facts, resume_mode=body.resume_mode)
@@ -225,6 +230,11 @@ async def api_decision(sid: str, body: DecisionIn):
 @app.post("/api/sessions/{sid}/evaluate", dependencies=[Depends(admin)])
 async def api_reevaluate(sid: str):
     async with db.session() as s:
+        sess = await s.get(models.Session, sid)
+        if sess is None:
+            raise HTTPException(404)
+        if sess.status not in ("completed", "abandoned"):
+            raise HTTPException(409, "Only a finished interview can be scored." if sess.status != "withdrawn" else "The candidate withdrew consent; there is nothing to score.")
         ev = (await s.execute(select(models.Evaluation).where(models.Evaluation.session_id == sid))).scalar_one_or_none()
         if not ev:
             s.add(models.Evaluation(session_id=sid, status="pending"))
@@ -235,8 +245,14 @@ async def api_reevaluate(sid: str):
     return {"ok": True}
 
 
+class WhatIfRow(BaseModel):
+    criterion_id: str
+    weight: int = Field(ge=0, le=5)
+    must_have: bool = False
+
+
 class WhatIfIn(BaseModel):
-    criteria: list[dict]          # [{criterion_id, weight, must_have}]
+    criteria: list[WhatIfRow]
 
 
 @app.post("/api/sessions/{sid}/whatif", dependencies=[Depends(admin)])
@@ -248,10 +264,12 @@ async def api_whatif(sid: str, body: WhatIfIn):
         sess = await s.get(models.Session, sid)
     if not ev or ev.status != "done":
         raise HTTPException(409, "evaluation not ready")
-    over = {c["criterion_id"]: c for c in body.criteria}
+    over = {c.criterion_id: c.model_dump() for c in body.criteria}
     rows = [{**r, "weight": int(over.get(r["criterion_id"], {}).get("weight", r["weight"])),
              "must_have": bool(over.get(r["criterion_id"], {}).get("must_have", r["must_have"]))} for r in ev.result["criteria"]]
     rows = [r for r in rows if r["weight"] > 0]
+    if not rows:
+        raise HTTPException(422, "Give at least one criterion a weight above zero.")
     rec, overall, conf, notes = recommend(rows, ev.result.get("candidate_words", 0), list(sess.integrity_flags or []))
     return {"recommendation": rec, "overall": overall, "confidence": conf, "notes": notes, "reason": explain(rec, overall, rows, notes),
             "flipped": rec != ev.result["recommendation"],
@@ -542,8 +560,20 @@ def _feedback(ev: models.Evaluation) -> list[dict]:
         if c.get("status") == "not_reached":
             continue
         quote = next((e["quote"] for e in c.get("evidence", []) if e.get("verified")), "")
-        out.append({"criterion": c.get("name", ""), "note": c.get("rationale", ""), "your_words": quote})
+        out.append({"criterion": c.get("name", ""), "note": candidate_note(c.get("rationale", "")),
+                    "stronger": candidate_note(c.get("missing", "")) if (c.get("score") or 0) < 4 else "", "your_words": quote})
     return out
+
+
+_SCORE_TALK = re.compile(r"\b(scores?d?|level|rubric|capped|caps?|out of|median|weight|must-have|recommend\w*)\b|\b[0-4](?:\.\d+)?\s*/\s*4\b", re.I)
+
+
+def candidate_note(text: str) -> str:
+    """Evaluator reasoning, re-told for the candidate: the 'Meets level 3:' prefix and every sentence that talks about
+    scores, levels or weights removed, so shared feedback explains without grading."""
+    text = re.sub(r"^\s*(?:meets|reaches|at)\s+level\s+\d\s*[:.-]\s*", "", str(text or ""), flags=re.I)
+    keep = [x for x in re.split(r"(?<=[.!?])\s+", text.strip()) if x and not _SCORE_TALK.search(x)]
+    return " ".join(keep)[:400]
 
 
 @app.post("/api/s/{token}/withdraw")

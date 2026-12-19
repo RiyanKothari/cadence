@@ -112,6 +112,8 @@ async def test_candidate_hears_the_outcome_and_sees_their_evidence(server):
         r = (await h.get(f"/api/s/{tok}/receipt")).json()
     assert r["outcome"] == "moving forward" and "live round" in r["message"]
     assert r["feedback"] and all("score" not in x for x in r["feedback"]) and any(x["your_words"] for x in r["feedback"])
+    import re
+    assert not any(re.search(r"\blevel \d|\bscored?\b|/4", x["note"] + x["stronger"], re.I) for x in r["feedback"])   # explains, never grades
 
 
 async def test_a_statement_at_question_time_is_not_logged_as_a_question():

@@ -57,7 +57,7 @@ export default function Review() {
   }, [d, fairBusy]);
   useEffect(() => {
     if (!d?.evaluation?.result || !Object.keys(weights).length) return;
-    const t = setTimeout(() => api(`/api/sessions/${id}/whatif`, { method: "POST", admin: true, body: JSON.stringify({ criteria: Object.entries(weights).map(([k, v]) => ({ criterion_id: k, ...v })) }) }).then(setWhatif), 200);
+    const t = setTimeout(() => api(`/api/sessions/${id}/whatif`, { method: "POST", admin: true, body: JSON.stringify({ criteria: Object.entries(weights).map(([k, v]) => ({ criterion_id: k, ...v })) }) }).then(setWhatif).catch((e) => setWhatif({ error: e.message })), 200);
     return () => clearTimeout(t);
   }, [weights]);
 
@@ -155,7 +155,8 @@ export default function Review() {
                       </div>
                     );
                   })}
-                  {whatif && (
+                  {whatif?.error && <div className="notice warn" role="status">{whatif.error}</div>}
+                  {whatif && !whatif.error && (
                     <div className={`notice ${whatif.flipped ? "warn" : ""}`}>
                       {whatif.flipped ? <>Recommendation flips: <b>{whatif.was}</b> → <b>{whatif.recommendation}</b></> : <>Recommendation holds: <b>{whatif.recommendation}</b></>} · overall {whatif.overall ?? "–"}
                     </div>

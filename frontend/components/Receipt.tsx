@@ -39,6 +39,7 @@ export default function Receipt({ token }: { token: string }) {
                   <div style={{ fontWeight: 600 }}>{f.criterion}</div>
                   <div className="small muted">{f.note}</div>
                   {f.your_words && <div className="quote small">You said: &ldquo;{f.your_words}&rdquo;</div>}
+                  {f.stronger && <div className="small" style={{ marginTop: 4 }}>What would have made it stronger: {f.stronger}</div>}
                 </div>
               ))}
             </div>
