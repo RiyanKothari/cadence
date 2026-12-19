@@ -101,16 +101,23 @@ def second_person(text: str) -> str:
     return re.sub(r"\byou was\b", "you were", out, flags=re.I)
 
 
-def generic_probe(gaps: list[str], lang: str) -> str:
+_GAP_KIND = (("number", r"number|metric|result|outcome|measur|impact"), ("own", r"personal|own|team|contribution|role"),
+             ("why", r"why|reason|trade|alternative|choice"))
+
+
+def generic_probe(gaps: list[str], lang: str, avoid: tuple | list | set = ()) -> str:
+    """A fixed follow-up for what the answer lacks. `avoid` names kinds already asked on this topic, so a candidate
+    is never asked the same thing twice: the next most useful kind is asked instead."""
     g = " ".join(gaps).lower()
-    p = T[lang]["probe_generic"]
-    if re.search(r"number|metric|result|outcome|measur|impact", g):
-        return p["number"]
-    if re.search(r"personal|own|team|contribution|role", g):
-        return p["own"]
-    if re.search(r"why|reason|trade|alternative|choice", g):
-        return p["why"]
-    return p["default"]
+    p = T.get(lang, T["en-IN"])["probe_generic"]
+    wanted = [k for k, rx in _GAP_KIND if re.search(rx, g)] + ["default", "own", "why", "number"]
+    return p[next((k for k in wanted if k not in avoid), "default")]
+
+
+def probe_kind_of(line: str, lang: str) -> str:
+    """Which fixed follow-up this line is, if any."""
+    norm = lambda x: re.sub(r"\W+", " ", (x or "").lower()).strip()
+    return next((k for k, v in T.get(lang, T["en-IN"])["probe_generic"].items() if norm(v) == norm(line)), "")
 
 
 def _clean_line(s: str, limit: int) -> str:

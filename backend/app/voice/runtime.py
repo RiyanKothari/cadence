@@ -702,11 +702,20 @@ class LiveSession:
         elif ow.get("queued") and d.act not in ("probe", "readback"):
             ow.update(queued=False, pending=False, result="not asked")
         norm = lambda x: re.sub(r"\W+", " ", (x or "").lower()).strip()
-        if d.act == "probe" and sents and norm(sents[-1]) and norm(sents[-1]) in norm(self.last_ai_text or ""):
-            # The same follow-up twice in a row: the candidate already heard it and did not have more to say to it.
-            from ..agent.script import generic_probe
-            alt = generic_probe(d.gaps, lang)
-            sents = [x for x in sents[:-1] if x] + [alt if norm(alt) not in norm(self.last_ai_text or "") else generic_probe(["result"], lang)]
+        if d.act == "probe" and sents and norm(sents[-1]):
+            # Never the same follow-up twice on one topic: the candidate already heard it and did not have more to say
+            # to it. The next most useful kind of follow-up is asked instead.
+            from ..agent.script import generic_probe, probe_kind_of
+            topic = d.topic_id or self.st.get("current") or ""
+            said = self.st.setdefault("probe_lines", {}).setdefault(topic, [])
+            kinds = self.st.setdefault("probe_kinds", {}).setdefault(topic, [])
+            if norm(sents[-1]) in said or norm(sents[-1]) in norm(self.last_ai_text or "") or probe_kind_of(sents[-1], lang) in kinds:
+                alt = generic_probe(d.gaps, lang, avoid={probe_kind_of(x, lang) for x in said} | set(kinds))
+                sents = [x for x in sents[:-1] if x] + [alt]
+            said.append(norm(sents[-1]))
+            k = probe_kind_of(sents[-1], lang)
+            if k and k not in kinds:
+                kinds.append(k)
         # The same acknowledgement twice in one interview sounds like a recording: say each one once.
         said_acks = self.st.setdefault("acks", [])
         if len(sents) > 1 and re.search(r",\s*(got it|समझ गई)[.।]?$", sents[0], re.I):

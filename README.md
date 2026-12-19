@@ -52,7 +52,10 @@ three short spoken lines. A deterministic, unit-tested policy chooses the act (f
 conflict, wrap), and Maya's sentence is assembled from those lines and the recruiter-approved question, pre-synthesised
 by Timbre when the interview opened. Decisions are undone if the candidate keeps talking before Maya's first word, so a
 pause mid-answer never splits it into two turns. The assessment is time-boxed: if the model is slow or down, the turn
-runs on the plan's own words, and evaluations simply wait. Every model output is coerced to a strict shape first.
+runs on the plan's own words and a model-free reading of the answer (a number with a unit, what the candidate did
+themselves, a reason, a named tool), so Maya still cross-questions from what was said ("You mentioned 2000 requests per
+second. How did you measure that?") and never asks the same kind of follow-up twice on one topic. Evaluations simply
+wait for the model. Every model output is coerced to a strict shape first.
 
 ## From resume to scorecard
 

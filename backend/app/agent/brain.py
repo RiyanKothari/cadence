@@ -19,6 +19,7 @@ from langgraph.graph import END, START, StateGraph
 from ..config import get_settings
 from ..providers.llm import LLM, LLMError
 from . import claims as cg
+from . import fallback
 from . import prompts
 from . import roleqa
 from .plan import WRAP_S, next_topic
@@ -134,6 +135,9 @@ def apply_directive(st: dict, d: Directive, elapsed: float, plan: list) -> None:
         st["last_question"] = d.question
     elif d.act == "probe":
         st["probes"] += 1
+        kind = (d.assessment or {}).get("probe_kind")
+        if kind:
+            st.setdefault("probe_kinds", {}).setdefault(d.topic_id or st.get("current") or "", []).append(kind)
     elif d.act in ("wrap", "qa_invite"):
         if st.get("current") and st["current"] not in st["covered"]:
             st["covered"].append(st["current"])
@@ -323,8 +327,11 @@ class Brain:
                                     timeout=get_settings().assess_timeout_s, attempts=1)
         except (LLMError, asyncio.TimeoutError):
             # Never let a model hiccup stall the conversation: fall back to a length-based read and the plan's own words.
-            a = {"quality": 2 if obs["wc"] >= 35 else 1, "gaps": [], "degraded": True}
+            topic = st.get("current") or ""
+            a = fallback.assess(text, s.get("language", "en-IN"), st.get("probe_kinds", {}).get(topic, []), intro=bool((cur or {}).get("intro")))
+        kind = a.get("probe_kind", "")
         a = coerce_assessment(a)
+        a["probe_kind"] = kind
         if ROLE_Q.search(text) and obs["wc"] <= 40:
             a["candidate_question"] = True
         if CLARIFY.search(text) and obs["wc"] <= 30:
