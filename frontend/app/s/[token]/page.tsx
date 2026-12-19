@@ -108,7 +108,7 @@ export default function Room() {
   // Camera proctoring starts at the device check, so the candidate sees exactly what is watched before starting.
   useEffect(() => {
     if (stage !== "check" || s?.proctoring !== "camera") return;
-    const p = new Proctor(true, setPv);
+    const p = new Proctor(true, setPv, !!s?.gaze_exempt);
     proctor.current?.stop();
     proctor.current = p;
     setPv({ ready: false, face: "loading", looking: true, warn: "", err: "", calibrated: false });
@@ -231,6 +231,17 @@ export default function Room() {
             <span><b>Give me more time.</b> Longer pauses before Maya replies, 25% more time overall, and she won&apos;t talk over you.
               Useful if you stammer, think aloud, or are speaking in a second language. It is never counted against you.</span>
           </label>
+          {s.proctoring === "camera" && (
+            <label className="check">
+              <input type="checkbox" checked={!!s.gaze_exempt} onChange={async (e) => {
+                const v = e.target.checked;
+                await api(`/api/s/${token}/prefs`, { method: "POST", body: JSON.stringify({ gaze_exempt: v }) });
+                setS({ ...s, gaze_exempt: v });
+              }} />
+              <span><b>Don&apos;t check where I&apos;m looking.</b> For anyone whose eyes or head move in ways a camera can misread (nystagmus,
+                tics, low vision, a screen reader, a camera off to one side). The camera still checks that it&apos;s just you. You don&apos;t need to say why, and it is never counted against you.</span>
+            </label>
+          )}
           <label className="check">
             <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
             <span><b>I understand I&apos;m talking to an AI, and I agree to be recorded for this interview.</b></span>

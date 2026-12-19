@@ -65,7 +65,7 @@ export default function Architecture() {
             <Box x={320} y={220} w={170} h={56} t="Evaluator" s="k=3 · quote-verified" c={C.green} />
             <Box x={510} y={220} w={170} h={56} t="Sweeper" s="resumes jobs after restarts" />
             <Box x={320} y={296} w={360} h={40} t="REST API · recruiter auth · consent ledger" />
-            <Box x={780} y={40} w={200} h={56} t="Gnani Prisma" s="speech-to-text, en-IN / hi-IN" c={C.green} />
+            <Box x={780} y={40} w={200} h={56} t="Gnani Prisma" s="speech-to-text, 7 Indian languages" c={C.green} />
             <Box x={780} y={115} w={200} h={56} t="Gnani Timbre" s="text-to-speech" c={C.green} />
             <Box x={780} y={190} w={200} h={56} t="LLM" s="OpenAI-compatible, streamed" c={C.green} />
             <Box x={780} y={280} w={200} h={64} t="PostgreSQL" s="sessions · turns · audio · metrics" c={C.red} />
@@ -176,6 +176,19 @@ export default function Architecture() {
             <defs><marker id="arr7" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8F877A" /></marker></defs>
             <text x={450} y={142} textAnchor="middle" fontSize="11" fill="#4F4A41">the candidate's path; amber steps are the ones most AI interviewers leave out</text>
           </svg>
+        </Sec>
+
+        <Sec n="proctoring" title="Proctoring a person weighs, in the candidate's language" lead="Integrity checks run on the candidate's device and send only events; languages share one plan so scoring never depends on the language chosen; the portal makes the interview one step of an application.">
+          <div className="grid g3">
+            {[
+              ["Camera, on the device", "MediaPipe face landmarks at 4 frames a second: face present, more than one face, head pose from landmark geometry against a baseline learnt in the first three seconds, eye direction from blendshapes. An object detector every 1.5 s looks for a phone, a second screen or another person, and needs two sightings in a row. No frame leaves the browser."],
+              ["Screen", "Tab hidden or window blurred, more than one display (screen.isExtended), a window narrowed to share the screen, leaving full screen, sustained typing, copy and paste, a virtual camera by its device name."],
+              ["Thresholds, not alarms", "A condition becomes an event only once it lasts (2.5 s looking down, 3.5 s away, 3 s out of view) and reports its length when it ends. Notes carry a level, the first time, the total, and an innocent reading. Nothing changes a score."],
+              ["Live, fair, optional", "The candidate sees their own camera and a gentle prompt if their face leaves the frame. Anyone can switch off gaze checks on the consent page without a reason (nystagmus, tics, a side camera). An answer that sounds read out gets one 'in your own words' follow-up."],
+              ["Seven languages, one plan", "English, Hindi, Kannada, Tamil, Telugu, Marathi, Bengali: all on Gnani Prisma and Timbre. Questions are translated once per language with the same topic ids, so evaluation maps unchanged. Every scripted line exists in each language; model-written lines in the wrong script are replaced."],
+              ["Portal", "Candidate accounts (PBKDF2 passwords, hashed sign-in tokens, rate-limited sign-in), a profile reused across applications, a job board of company postings, one application per posting, and a page that follows each one to its outcome."],
+            ].map(([t, d]) => <div key={t} className="card" style={{ background: "var(--bg2)" }}><h3 style={{ color: "var(--amber)" }}>{t}</h3><p className="small" style={{ marginBottom: 0 }}>{d}</p></div>)}
+          </div>
         </Sec>
 
         <Sec n="choices" title="Stack and why" lead="">

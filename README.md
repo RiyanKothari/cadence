@@ -2,7 +2,8 @@
 
 **An AI first-round voice interviewer whose evaluations a hiring manager can audit.**
 
-Maya, the AI interviewer, runs a natural spoken screen in English or Hindi/Hinglish on Gnani Prisma (speech-to-text) and Timbre
+Maya, the AI interviewer, runs a natural spoken screen in English, Hindi/Hinglish, Kannada, Tamil, Telugu, Marathi or Bengali (the candidate
+chooses) on Gnani Prisma (speech-to-text) and Timbre
 (text-to-speech). She knows when to dig deeper and when to move on, stays inside the time budget, and copes with being talked over,
 dropped connections, refreshes and server redeploys. The hiring team gets an evaluation where every score cites the candidate's own words.
 
@@ -18,6 +19,9 @@ Live: _(set after deploy)_ · Demo video: _(set after recording)_ · Architectur
 | **Swap test** | Re-scores an interview with the answers rewritten: Hinglish, polished, nervous (must not move) and hollowed out (must drop). | Fairness and gaming-resistance, measured on the real interview, with a sensitivity control. |
 | **What-if** | Re-decides from the same verified scores with other weights or must-haves, instantly, without a model. | A recruiter sees how fragile or robust a recommendation is. |
 | **Unbreakable session** | All interview state lives in Postgres. Any worker resumes any interview; the clock runs only while connected; a second tab takes over. | Refresh, network drop or redeploy mid-answer: the interview carries on. |
+| **Your language, same interview** | The candidate first says which languages they're comfortable in and picks one. The plan is translated once per language with the same topic ids, so the topics, rubric and scoring are identical; every scripted line exists in all seven languages, and a model-written line in the wrong language is replaced by a scripted one. | Candidates answer best in the language they think in, and no one is scored differently for choosing it. |
+| **Proctoring that a person weighs** | Camera checks run in the candidate's browser (MediaPipe): face in view, another face or person, head and eyes turned down or away against a calibrated baseline, a phone or second screen in view, virtual cameras. Screen checks: leaving the tab, more than one display, a narrowed window, leaving full screen, typing, copy and paste. Answers that sound read out get a live "say it in your own words" follow-up. | No video leaves the device. Each finding is a note with its evidence, its duration and an innocent reading, on a timeline that jumps to the transcript, and none of them changes a score. |
+| **Candidate portal** | Candidates register, fill in a profile once (resume, academics, languages), browse a job board of company postings, apply in one click and follow every application to its outcome. A practice mode builds a mock interview from any job posting and reports talking points and delivery. | The interview is one step of a real application, not a link in an email. |
 | **Self-audit** | `tools/adversary.py`: seven synthetic candidates (strong, nervous, waffler, keyword-stuffer, prompt-injector, exaggerator, interrupter) sit full interviews over real WebSockets with Timbre voices and Prisma ears. Results publish to `/audit`. | Gaming resistance is a number, not a claim. It already found two bugs, now fixed. |
 
 ## What the market gets wrong, and what Cadence does instead
@@ -36,7 +40,7 @@ Sources: [Greenhouse candidate report](https://www.greenhouse.com/blog/2026-cand
 | 51% who finished an AI interview never received an outcome. | The recruiter's decision and message appear on the candidate's own link, with optional feedback: per criterion, the reasoning and the candidate's own words, never scores. |
 | Bots that ignore the candidate's questions, or invent answers. | At the end Maya asks "anything you'd like to ask?" and answers **only** from the role facts the recruiter wrote, word for word. Anything else, and pay unless listed, is passed to the team and shown to the recruiter as "needs your answer". |
 | Bots that interrupt when a candidate breathes, repeat one phrase in a loop (one vendor's agent looped a line ~14 times on camera). | Semantic endpointing waits longer when the words so far end mid-thought; every repeatable line is capped (two "didn't catch that", then the topic is left unscored and Maya moves on). |
-| Bias audits rarely test speech differences; one interviewer told a candidate with nystagmus to "look straight ahead". | Voice only, no camera. An extra-time option (longer pauses, 25% more time, no talking over) is offered to everyone on the consent page. Poor audio is asked again and **never scored**. The evaluator sees words only. |
+| Bias audits rarely test speech differences; one interviewer told a candidate with nystagmus to "look straight ahead". The camera is the recruiter's choice (camera, screen-only or off), and gaze is the part most likely to misread people: anyone can tick "don't check where I'm looking" on the consent page, without saying why, and their eyes are then never noted (the camera still checks it is just them). An extra-time option (longer pauses, 25% more time, no talking over) is offered to everyone on the consent page. Poor audio is asked again and **never scored**. The evaluator sees words only. |
 | Scores whose reasoning a recruiter cannot check. | Every score has a verified quote you can play; what-if and swap test show how robust it is. |
 | Candidates have no say over their data. | A receipt of what was kept, their own transcript, one-click withdrawal that deletes recording and transcript, voice auto-deleted after 90 days. |
 
@@ -79,19 +83,21 @@ cd frontend && npm install && npm run dev      # NEXT_PUBLIC_API_URL defaults to
 ```
 
 With no LLM configured, an offline stand-in runs every path (useful for development and tests, not for real interviews).
-With no Gnani key, offline speech stand-ins run too. `pytest` runs 38 tests in about 90 s with zero credits, including full
-interviews over WebSockets, reconnects, a server killed mid-interview and replaced, barge-in, a candidate pausing mid-answer,
-the model being down, a forced time-budget wrap, tab takeover, what-if and the swap test.
+With no Gnani key, offline speech stand-ins run too. `pytest` runs 117 tests in about 5 minutes with zero credits, including
+full interviews over WebSockets, reconnects, a server killed mid-interview and replaced, barge-in, a candidate pausing
+mid-answer, the model being down, a forced time-budget wrap, tab takeover, what-if, the swap test, interviews in Hindi and
+Kannada, the candidate portal, proctoring events and practice runs.
 
 ```bash
 python -m tools.adversary --mode fake       # self-audit plumbing, offline
 python -m tools.adversary --mode real       # Timbre voices the candidates, Prisma hears them (uses Gnani credits)
 python -m tools.loadsim --steps 10 50 100   # concurrency on one worker
+python -m tools.sim_candidate --parallel 3  # 13 simulated candidates take full interviews against the live model
 ```
 
 ## Stack
 
-Next.js (TypeScript, AudioWorklet capture, Web Audio playback) · FastAPI · LangGraph (the interviewer is a state graph; the
+Next.js (TypeScript, AudioWorklet capture, Web Audio playback, MediaPipe face and object detection on the device) · FastAPI · LangGraph (the interviewer is a state graph; the
 probe/move-on/wrap policy is plain, unit-tested Python) · PostgreSQL (SQLite for tests) · Gnani Prisma STT and Timbre TTS ·
 Gnani Evon (any OpenAI-compatible LLM works: set `EVON_BASE_URL`/`EVON_API_KEY` or `LLM_*`).
 

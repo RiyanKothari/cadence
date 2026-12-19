@@ -299,7 +299,7 @@ async def api_review(sid: str):
                 "tailored": (sess.agent_state or {}).get("tailored", {}),
                 "language": session_lang(sess), "languages_known": sess.languages_known or [],
                 "integrity": integrity.analyze(sess.turns, sess.agent_state or {}, sess.integrity_flags or []),
-                "proctoring": {"mode": iv.proctoring or "basic", **integrity.timeline(sess.agent_state or {})}}
+                "proctoring": {"mode": iv.proctoring or "basic", "gaze_exempt": bool(sess.gaze_exempt), **integrity.timeline(sess.agent_state or {})}}
         interview = {"id": iv.id, "title": iv.title, "criteria": iv.criteria, "plan": iv.plan, "language": iv.language, "duration_min": iv.duration_min}
         evaluation = {"status": ev.status, "result": ev.result, "decision": ev.decision, "note": ev.decision_note,
                       "candidate_message": ev.candidate_message, "share_feedback": ev.share_feedback,
@@ -501,7 +501,7 @@ async def api_session_public(token: str):
             "languages": [{"code": x, "label": LANG_LABEL.get(x, x)} for x in (iv.languages or [iv.language])],
             "language_chosen": sess.language or "", "languages_known": sess.languages_known or [], "title": iv.title, "duration_min": iv.duration_min, "language": iv.language,
             "consented": sess.consent_at is not None, "consent": {"version": consent_version(iv.kind == "practice", iv.proctoring or "basic"), "text": consent_text(iv.kind == "practice", iv.proctoring or "basic")},
-            "proctoring": "basic" if iv.kind == "practice" else (iv.proctoring or "basic"),
+            "proctoring": "basic" if iv.kind == "practice" else (iv.proctoring or "basic"), "gaze_exempt": bool(sess.gaze_exempt),
             "remaining_s": max(0, round(iv.duration_min * 60 * (1.25 if sess.accommodation else 1) - sess.elapsed_s)),   # same budget the runtime uses
             # Candidates want to know what is being measured. Names and descriptions only: never weights or anchors.
             "assessed_on": [{"name": c["name"], "description": c.get("description", "")} for c in iv.criteria],
@@ -678,6 +678,7 @@ async def api_language(token: str, body: LanguageIn):
 class PrefsIn(BaseModel):
     accommodation: bool | None = None   # more time to answer, longer pauses, never talked over
     human: bool | None = None           # would rather speak with a person
+    gaze_exempt: bool | None = None     # nystagmus, tics, a camera off to one side: no gaze notes at all
 
 
 @app.post("/api/s/{token}/prefs")
@@ -688,6 +689,8 @@ async def api_prefs(token: str, body: PrefsIn):
             raise HTTPException(404)
         if body.accommodation is not None and sess.status in ("created", "consented"):
             sess.accommodation = body.accommodation
+        if body.gaze_exempt is not None and sess.status in ("created", "consented"):
+            sess.gaze_exempt = body.gaze_exempt
         if body.human and sess.human_requested_at is None:
             sess.human_requested_at = dt.datetime.now(dt.timezone.utc)
         await s.commit()

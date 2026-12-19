@@ -97,3 +97,24 @@ async def test_camera_proctoring_is_disclosed_and_events_reach_the_review(server
     assert {e["kind"] for e in rev["proctoring"]["events"]} == {"phone_seen", "looking_down"}
     assert {"phone_seen", "looking_down"} <= {x["kind"] for x in rev["integrity"]}
     await c.close()
+
+
+async def test_a_candidate_can_opt_out_of_gaze_checks(server):
+    async with httpx.AsyncClient(base_url=f"http://{server}", timeout=30) as h:
+        iv = (await h.post("/api/interviews", json={"title": "Backend Engineer", "duration_min": 10, "languages": ["en-IN"]})).json()
+        tok = (await h.post(f"/api/join/{iv['slug']}", json={"name": "Asha"})).json()["token"]
+        await h.post(f"/api/s/{tok}/prefs", json={"gaze_exempt": True})
+        info = (await h.get(f"/api/s/{tok}")).json()
+        assert info["gaze_exempt"] is True
+        await h.post(f"/api/s/{tok}/consent", json={"agree": True, "version": info["consent"]["version"]})
+    c = Cand(server, tok)
+    await c.connect()
+    await c.wait_ai_done(1)
+    await c.ws.send('{"t":"integrity","kind":"looking_down","ms":9000}')
+    await c.ws.send('{"t":"integrity","kind":"phone_seen"}')
+    await asyncio.sleep(6)
+    async with httpx.AsyncClient(base_url=f"http://{server}", timeout=30) as h:
+        sid = (await h.get(f"/api/interviews/{iv['id']}")).json()["sessions"][0]["id"]
+        p = (await h.get(f"/api/sessions/{sid}/review")).json()["session"]["proctoring"]
+    assert p["gaze_exempt"] and [e["kind"] for e in p["events"]] == ["phone_seen"]   # who is in view is still checked
+    await c.close()

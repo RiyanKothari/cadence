@@ -168,6 +168,7 @@ class LiveSession:
                 self.interview["plan"] = [{**p, "question": tailored[p["id"]]["question"]} if p["id"] in tailored else p for p in base_plan]
             self.elapsed = float(sess.elapsed_s or 0.0)
             self.flags = list(sess.integrity_flags or [])
+            self.gaze_exempt = bool(getattr(sess, "gaze_exempt", False))
             self.status = sess.status
             if not self.consented or self.status in ("completed", "abandoned", "withdrawn"):
                 return True
@@ -378,6 +379,8 @@ class LiveSession:
             await self.interrupt("client")
         elif t == "end":
             await self.finish("candidate_ended")
+        elif t == "integrity" and m.get("kind") in ("looking_down", "looking_away") and getattr(self, "gaze_exempt", False):
+            pass                                  # the candidate said a camera misreads their eyes: never noted
         elif t == "integrity" and m.get("kind") in PROCTOR_KINDS:
             num = lambda k, hi: max(0, min(int(m.get(k) or 0) if isinstance(m.get(k), (int, float)) else 0, hi))
             if m["kind"] == "camera_stats":       # running totals: keep the latest

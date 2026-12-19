@@ -37,7 +37,7 @@ export class Proctor {
   private keys: number[] = [];
   private fsWanted = false;
 
-  constructor(private camera: boolean, private onView: (v: ProctorView) => void) {}
+  constructor(private camera: boolean, private onView: (v: ProctorView) => void, private noGaze = false) {}
 
   /** Where events go. Until the interview connects they wait in a queue. */
   connect(send: (e: Ev) => void) {
@@ -132,8 +132,10 @@ export class Proctor {
     const away = Math.abs(yaw - this.base.yaw) > 0.17 || eyesSide > 0.65;
     const looking = !down && !away;
     if (looking) this.stats.looking++;
-    this.hold("looking_down", down, 2500);
-    this.hold("looking_away", away && !down, 3500);
+    if (!this.noGaze) {   // the candidate asked for no gaze checks: their eyes are never noted, only who is in view
+      this.hold("looking_down", down, 2500);
+      this.hold("looking_away", away && !down, 3500);
+    }
     this.set({ face: n > 1 ? "many" : "ok", looking });
   }
 

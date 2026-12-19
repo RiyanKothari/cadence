@@ -17,6 +17,7 @@ export default function ProctorStrip({ p, length, onPick }: { p: any; length: nu
         <h3>Proctoring timeline</h3>
         <span className="small dim">{p.mode === "camera" ? "camera and screen checks, run on the candidate's device" : "screen checks only"}</span>
       </div>
+      {p.gaze_exempt && <p className="small" style={{ margin: 0 }}>The candidate asked for no gaze checks (eyes or head a camera may misread), so where they looked was never recorded.</p>}
       {p.camera && (
         <div className="row small" style={{ gap: 18 }}>
           <span>Face in view <b>{p.camera.face_pct}%</b></span>

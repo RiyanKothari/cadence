@@ -56,7 +56,8 @@ class Session(Base):
     languages_known: Mapped[list] = mapped_column(JSON, default=list)       # every language they said they're comfortable in        # practice runs: degree, institution, year, score, coursework
     interview_id: Mapped[str] = mapped_column(ForeignKey("interviews.id"), index=True)
     candidate_name: Mapped[str] = mapped_column(String(200), default="")
-    candidate_id: Mapped[str] = mapped_column(String(32), default="", index=True)   # set when they applied through the portal
+    candidate_id: Mapped[str] = mapped_column(String(32), default="", index=True)
+    gaze_exempt: Mapped[bool] = mapped_column(Boolean, default=False)   # eyes or head move in ways a camera misreads   # set when they applied through the portal
     status: Mapped[str] = mapped_column(String(16), default="created")  # created|consented|live|completed|abandoned
     consent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     consent_text_version: Mapped[str] = mapped_column(String(16), default="")
