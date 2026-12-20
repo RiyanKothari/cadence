@@ -34,6 +34,11 @@ def normalize_criteria(raw: list[dict]) -> list[dict]:
 
 
 async def suggest_criteria(llm: LLM, title: str, jd: str) -> list[dict]:
+    return (await suggest_criteria_with_source(llm, title, jd))[0]
+
+
+async def suggest_criteria_with_source(llm: LLM, title: str, jd: str) -> tuple[list[dict], str]:
+    """The criteria, and where they came from: "model" (written for this role) or "default" (the model failed; a generic set)."""
     system = ("You design structured first-round screening criteria for a hiring team. Return JSON: "
               '{"criteria":[{"name","description","weight":1-5,"must_have":bool}]} with 3 to 5 criteria that can be judged '
               "from a spoken 15-minute conversation. Criteria must be job-related and behavioural. Never use protected attributes.")
@@ -42,11 +47,11 @@ async def suggest_criteria(llm: LLM, title: str, jd: str) -> list[dict]:
         data = await llm.json("criteria", system, user, hint={"title": title})
         got = normalize_criteria(data.get("criteria", []))
         if len(got) >= 2:
-            return got
+            return got, "model"
     except LLMError:
         pass
     from ..providers.llm import _fake_criteria
-    return normalize_criteria(_fake_criteria(title)["criteria"])
+    return normalize_criteria(_fake_criteria(title)["criteria"]), "default"
 
 
 def _usable_question(q: str, language: str) -> bool:

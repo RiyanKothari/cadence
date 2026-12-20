@@ -24,10 +24,16 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
   const [crit, setCrit] = useState<Crit[]>([]);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
+  const [critSource, setCritSource] = useState("");
 
   async function suggest() {
     setBusy("suggest");
-    try { setCrit((await api("/api/criteria/suggest", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd }) })).criteria); }
+    setErr("");
+    try {
+      const r = await api("/api/criteria/suggest", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd }) });
+      setCrit(r.criteria);
+      setCritSource(r.source || "");
+    }
     catch { setErr("Could not suggest criteria."); }
     setBusy("");
   }
@@ -103,6 +109,8 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
           <button className="btn sm ghost" aria-label={`Remove ${c.name || "criterion"}`} onClick={() => setCrit(crit.filter((_, j) => j !== i))}>Remove</button>
         </div>
       ))}
+      {crit.length > 0 && critSource === "model" && <p className="small dim" style={{ margin: 0 }}>Written by Evon for this role and job description. Edit anything before you create the link.</p>}
+      {crit.length > 0 && critSource === "default" && <div className="notice warn">The language model didn&apos;t answer, so these are Cadence&apos;s general criteria, not ones written for this role. Edit them, or try again in a minute.</div>}
       {!crit.length && <p className="small dim" style={{ margin: 0 }}>Leave empty and Cadence will propose criteria from the role.</p>}
       <div className="row">
         <button className="btn primary" disabled={!title || !!busy} onClick={create}>{busy === "create" ? "Writing the question plan…" : "Create interview link"}</button>

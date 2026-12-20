@@ -176,7 +176,9 @@ def iv_out(iv: models.Interview, n_sessions: int | None = None) -> dict:
 
 @app.post("/api/criteria/suggest", dependencies=[Depends(admin)])
 async def api_suggest(body: SuggestIn):
-    return {"criteria": await suggest_criteria(get_deps().llm, body.title, body.job_description)}
+    from .agent.plan import suggest_criteria_with_source
+    crit, source = await suggest_criteria_with_source(get_deps().llm, body.title, body.job_description)
+    return {"criteria": crit, "source": source}
 
 
 @app.post("/api/interviews", dependencies=[Depends(admin)])
