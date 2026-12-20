@@ -188,7 +188,10 @@ async def api_create_interview(body: InterviewIn):
         raise HTTPException(400, f"language must be one of {', '.join(LANG_CODES)}")
     # Blank rows left in the form are dropped; if nothing is left, the criteria are proposed from the role as if none were given.
     crit = normalize_criteria([c.model_dump() for c in body.criteria]) or await suggest_criteria(llm, body.title, body.job_description)
-    plan = await build_plan(llm, body.title, body.job_description, body.language, body.duration_min, crit)
+    crit = [c for c in crit if not c.get("intro")]
+    plan = await build_plan(llm, body.title, body.job_description, body.language, max(4, body.duration_min - 2), crit)
+    from .practice import with_intro
+    crit, plan = with_intro(crit, plan, body.title, body.language)
     iv = models.Interview(slug=secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")[:8], title=body.title, job_description=body.job_description,
                           language=body.language, duration_min=body.duration_min, criteria=crit, plan=plan, role_facts=body.role_facts, resume_mode=body.resume_mode,
                           languages=[x for x in dict.fromkeys([body.language, *body.languages]) if x in LANG_LABEL],
@@ -258,9 +261,12 @@ async def api_replan(iid: str):
         iv = await s.get(models.Interview, iid)
         if not iv:
             raise HTTPException(404)
-        plan = await build_plan(get_deps().llm, iv.title, iv.job_description, iv.language, iv.duration_min, iv.criteria)
+        plan = await build_plan(get_deps().llm, iv.title, iv.job_description, iv.language, max(4, iv.duration_min - 2),
+                                [c for c in iv.criteria if not c.get("intro")])
         if not any(p.get("source") == "model" for p in plan):
             raise HTTPException(503, "The language model didn't answer, so the plan is unchanged. Try again in a minute.")
+        from .practice import with_intro
+        iv.criteria, plan = with_intro(list(iv.criteria), plan, iv.title, iv.language)
         iv.plan = plan
         iv.plan_i18n = {}                  # translations of the old wording would be stale; they are rebuilt on first use
         await s.commit()

@@ -55,14 +55,23 @@ async def build_practice(llm, role: str, job_text: str, lang: str, minutes: int,
     """Criteria from the job, an introduction first, then one question per criterion."""
     hint = FOCUS_HINT.get(focus, FOCUS_HINT["balanced"])
     crit = await suggest_criteria(llm, role, f"{job_text}\n\n{hint}".strip())
-    intro_c = normalize_criteria([{"name": "Self-introduction" if lang != "hi-IN" else "परिचय",
-                                   "description": "A clear, relevant picture of their background and why this role.", "weight": 1}])[0]
-    intro_c["anchors"] = {**DEFAULT_ANCHORS, **intro_c.get("anchors", {})}
     plan = await build_plan(llm, role, job_text, lang, max(5, minutes - 2), crit)
+    return with_intro(crit, plan, role, lang, academics)
+
+
+def with_intro(crit: list, plan: list, role: str, lang: str, academics: dict | None = None) -> tuple[list, list]:
+    """Put a self-introduction first, as every real first round starts. Keeps an existing intro criterion if there is one."""
+    intro_c = next((c for c in crit if c.get("intro")), None)
+    if not intro_c:
+        intro_c = normalize_criteria([{"name": "Self-introduction" if lang != "hi-IN" else "परिचय",
+                                       "description": "A clear, relevant picture of their background and why this role.", "weight": 1}])[0]
+        intro_c["anchors"] = {**DEFAULT_ANCHORS, **intro_c.get("anchors", {})}
+        intro_c["intro"] = True
+        crit = [intro_c, *crit]
     q = intro_question(role, lang, academics)
     intro = {"id": "t" + uuid.uuid4().hex[:6], "criterion_id": intro_c["id"], "question": q, "simple": q, "probe_hints": [],
              "budget_s": 100, "min_s": 45, "max_probes": 1, "source": "intro", "intro": True}
-    return [intro_c, *crit], [intro, *plan]
+    return crit, [intro, *[p for p in plan if not p.get("intro")]]
 
 
 # --- after the interview ------------------------------------------------------------------------------------------
