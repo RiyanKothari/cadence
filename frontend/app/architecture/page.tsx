@@ -50,6 +50,20 @@ export default function Architecture() {
           be redeployed or be replaced mid-sentence, and the next one carries on.
         </p>
 
+        <div className="card" style={{ margin: "8px 0 20px" }}>
+          <h3 style={{ marginTop: 0 }}>The brief, and where each part is answered</h3>
+          <table className="table"><tbody>
+            {[
+              ["Hiring team: set up, share, review, decide", "Criteria and a question plan written by Gnani Evon for the role; a share link; an inbox of interviews waiting for a decision; advance, hold or reject on the evidence.", "#evaluation"],
+              ["Candidate knows it is an AI and consents", "Disclosure and consent before any audio is recorded; practice mode; seven Indian languages.", "#candidate"],
+              ["Live, natural, on a time budget", "Gnani STT and TTS, barge-in, and a policy that decides to probe or move on against the remaining minutes.", "#one-reply"],
+              ["Talking over, drops, refreshes, redeploys", "State is in Postgres after every turn, so a new worker resumes at the same line.", "#disruptions"],
+              ["Fair, hard to game, backed by what was said", "Every score quotes the transcript; read-out answers get a live follow-up; proctoring notes never change a score.", "#evaluation"],
+              ["Visibility and 10,000+ concurrent", "Per-turn latency and quality on /ops; stateless workers scale out behind Postgres.", "#scale"],
+            ].map(([r, a, h]) => <tr key={r}><td style={{ fontWeight: 600, width: "32%" }}><a href={h}>{r}</a></td><td className="small">{a}</td></tr>)}
+          </tbody></table>
+        </div>
+
         <nav aria-label="Contents" className="row wrapflex" style={{ gap: 8, margin: "6px 0 24px" }}><a className="btn sm" href="#system">The pieces</a><a className="btn sm" href="#one-reply">From the end of an answer to Maya's first word</a><a className="btn sm" href="#the-interviewer">The model describes; the policy decides</a><a className="btn sm" href="#disruptions">Talk over it, drop it, refresh it, redeploy it</a><a className="btn sm" href="#evaluation">Every score has a receipt</a><a className="btn sm" href="#scale">From one worker to 10,000 concurrent interviews</a><a className="btn sm" href="#candidate">Built from what candidates say goes wrong</a><a className="btn sm" href="#choices">Stack and why</a></nav>
         <Sec n="system" title="The pieces" lead="Next.js serves the candidate room and the hiring-team console. A FastAPI worker holds one WebSocket per live interview: microphone audio in, interviewer audio out. Gnani Prisma transcribes, Timbre speaks, Gnani Evon (through its OpenAI-compatible server) assesses each answer in one call. Postgres is the only source of truth.">
           <Svg h={400}>
