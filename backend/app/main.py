@@ -233,6 +233,25 @@ async def api_list_interviews():
     return [iv_out(iv, counts.get(iv.id, 0)) for iv in rows]
 
 
+@app.get("/api/inbox", dependencies=[Depends(admin)])
+async def api_inbox(limit: int = 30):
+    """The recruiter's queue: finished interviews, newest first, with the AI's recommendation and whether a person has decided yet."""
+    async with db.session() as s:
+        rows = (await s.execute(select(models.Session).join(models.Interview).where(models.Interview.kind != "practice",
+                                models.Session.status.in_(["completed", "abandoned"]))
+                                .order_by(models.Session.created_at.desc()).limit(max(1, min(limit, 100)))
+                                .options(selectinload(models.Session.evaluation), selectinload(models.Session.interview)))).scalars().all()
+    out = []
+    for x in rows:
+        ev = x.evaluation
+        r = (ev.result if ev and ev.status == "done" else {}) or {}
+        out.append({"id": x.id, "name": x.candidate_name, "role": x.interview.title, "interview_id": x.interview_id, "status": x.status,
+                    "end_reason": x.end_reason, "created_at": x.created_at.isoformat(), "interview_s": round(x.elapsed_s),
+                    "evaluation": ev.status if ev else None, "recommendation": r.get("recommendation"), "overall": r.get("overall"),
+                    "confidence": r.get("confidence"), "decision": ev.decision if ev else "", "flags": len(x.integrity_flags or [])})
+    return out
+
+
 @app.get("/api/interviews/{iid}", dependencies=[Depends(admin)])
 async def api_get_interview(iid: str):
     async with db.session() as s:

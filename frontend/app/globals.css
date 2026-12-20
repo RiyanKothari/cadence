@@ -149,3 +149,10 @@ table.kv td:first-child { color: var(--ink3); width: 42%; padding-right: 14px; }
   .card, .panel { box-shadow: none; break-inside: avoid; border-color: #ccc; }
   a { text-decoration: none; }
 }
+
+/* File pickers: a real button instead of the browser's grey default */
+input[type="file"] { padding: 10px; border: 1px dashed var(--line2); background: var(--paper); border-radius: 8px; cursor: pointer; font-size: 14px; color: var(--ink2); width: 100%; }
+input[type="file"]:hover { border-color: var(--ink2); }
+input[type="file"]::file-selector-button { font: inherit; font-weight: 600; margin-right: 12px; padding: 7px 14px; border-radius: 7px;
+  border: 1px solid var(--ink); background: var(--ink); color: var(--paper); cursor: pointer; }
+input[type="file"]:disabled { opacity: .5; cursor: progress; }

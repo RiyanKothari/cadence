@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { API, api, fmtTime } from "@/lib/api";
+import { API, api, candToken, fmtTime } from "@/lib/api";
 import { Line, Phase, VoiceClient, micCheck, recordSample } from "@/lib/voice";
 import VoiceLine from "@/components/VoiceLine";
 import Tape, { Seg, TapeKey } from "@/components/Tape";
@@ -360,6 +360,7 @@ export default function Room() {
                 : "Your interview is complete. A person on the hiring team reviews every conversation; the outcome will appear on this page."}</p>
         <Feedback token={token} given={s?.feedback_given} />
         <Receipt token={token} />
+        {candToken() && <p className="small" style={{ marginTop: 18 }}><a href="/me">Back to your applications</a> · <a href="/jobs">See other roles</a></p>}
       </main>
     );
 

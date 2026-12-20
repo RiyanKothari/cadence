@@ -1,9 +1,9 @@
 "use client";
 // Sign in or create a candidate account. The profile is filled in once and carried into every application.
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import CandNav from "@/components/CandNav";
-import { api, setCandToken } from "@/lib/api";
+import { api, candToken, setCandToken } from "@/lib/api";
 
 function Account() {
   const router = useRouter();
@@ -12,6 +12,8 @@ function Account() {
   const [f, setF] = useState({ name: "", email: "", password: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  // Already signed in: go straight on rather than showing a sign-up form.
+  useEffect(() => { if (candToken()) api("/api/me", { cand: true }).then(() => router.replace(next.startsWith("/") ? next : "/me")).catch(() => setCandToken("")); }, []);
   async function go() {
     setBusy(true);
     setErr("");

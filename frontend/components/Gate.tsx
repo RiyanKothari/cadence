@@ -11,14 +11,20 @@ export default function Gate({ children }: { children: React.ReactNode }) {
   useEffect(() => { check(); }, []);
   if (ok === null) return <div className="wrap page-head"><p className="dim">Loading…</p></div>;
   if (ok) return <>{children}</>;
+  const go = () => { localStorage.setItem("cadence:admin", pw); check(); };
   return (
-    <div className="narrow" style={{ maxWidth: 420, paddingTop: "12vh" }}>
-      <h2>Hiring team sign-in</h2>
-      <p className="small" style={{ marginTop: 6 }}>Enter the password your team set for Cadence.</p>
-      <label htmlFor="pw">Password</label>
-      <input id="pw" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { localStorage.setItem("cadence:admin", pw); check(); } }} />
-      <button className="btn primary" style={{ marginTop: 12 }} disabled={!pw} onClick={() => { localStorage.setItem("cadence:admin", pw); check(); }}>Continue</button>
-      {err && <p className="err">{err}</p>}
+    <div className="narrow fade-in" style={{ maxWidth: 440, paddingTop: "12vh", paddingBottom: 64 }}>
+      <form className="card stack" onSubmit={(e) => { e.preventDefault(); if (pw) go(); }}>
+        <div>
+          <h2>Hiring team sign-in</h2>
+          <p className="small" style={{ margin: "4px 0 0" }}>Interviews, candidate reviews and decisions. Enter the password your team set for Cadence.</p>
+        </div>
+        <div><label htmlFor="pw">Password</label>
+          <input id="pw" type="password" autoFocus autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>
+        {err && <p className="err" role="alert" style={{ margin: 0 }}>{err}</p>}
+        <button className="btn primary lg" type="submit" disabled={!pw}>Sign in</button>
+      </form>
+      <p className="small dim" style={{ marginTop: 14 }}>Looking for a job instead? <a href="/jobs">See open roles</a>.</p>
     </div>
   );
 }

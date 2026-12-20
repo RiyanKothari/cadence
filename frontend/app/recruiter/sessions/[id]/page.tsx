@@ -18,6 +18,7 @@ const Play = ({ on }: { on: boolean }) => (
   <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true">{on ? <path d="M1 1h3v10H1zM6 1h3v10H6z" fill="currentColor" /> : <path d="M1 1 L9 6 L1 11 Z" fill="currentColor" />}</svg>
 );
 const REC_TEXT: Record<string, string> = { advance: "Advance", review: "Needs a human look", reject: "Do not advance" };
+const DEC_TEXT: Record<string, string> = { advance: "Advance", hold: "Hold", reject: "Reject" };
 
 function useAudio() {
   const cache = useRef<Record<string, string>>({});
@@ -46,6 +47,7 @@ export default function Review() {
   const [weights, setWeights] = useState<Record<string, { weight: number; must_have: boolean }>>({});
   const [whatif, setWhatif] = useState<any>(null);
   const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
   const [share, setShare] = useState(false);
   const [fairBusy, setFairBusy] = useState(false);
@@ -67,8 +69,10 @@ export default function Review() {
   const ev = d.evaluation, res = ev?.result, q = d.quality, s = d.session;
   const jump = (turnId: string) => { setFocus(turnId); document.getElementById(`t-${turnId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); };
   async function decide(decision: string) {
+    setSaving(true);
     await api(`/api/sessions/${id}/decision`, { method: "POST", admin: true, body: JSON.stringify({ decision, note, candidate_message: msg, share_feedback: share }) });
-    load();
+    await load();
+    setSaving(false);
   }
 
   return (
@@ -94,7 +98,11 @@ export default function Review() {
                   <span className="kpi">{res.overall ?? "–"}<small>/ 4</small></span>
                 </div>
                 <div className="small muted" style={{ marginTop: 8 }}>confidence <b>{res.confidence}</b> · {res.samples} independent evaluations</div>
-                <button className="btn sm no-print" style={{ marginTop: 12 }} onClick={() => window.print()}>Print or save the scorecard</button>
+                <div className="small" style={{ marginTop: 8 }}>Your decision: {ev?.decision ? <span className={`pill ${ev.decision}`}>{DEC_TEXT[ev.decision] || ev.decision}</span> : <b style={{ color: "var(--warn)" }}>not made yet</b>}</div>
+                <div className="row no-print" style={{ marginTop: 12 }}>
+                  <a className="btn sm primary" href="#decide">{ev?.decision ? "Change decision" : "Decide"}</a>
+                  <button className="btn sm" onClick={() => window.print()}>Print or save</button>
+                </div>
               </div>
             )}
           </div>
@@ -125,7 +133,9 @@ export default function Review() {
 
           {res && (
             <>
-              {res.summary && <p style={{ fontSize: 18, color: "var(--ink)", margin: 0, maxWidth: "80ch" }}>{res.summary}</p>}
+              {res.summary && (/not available|offline/i.test(res.summary)
+                ? <div className="notice">{res.summary} Scores still rest on quoted evidence; check the quotes below before deciding.</div>
+                : <p style={{ fontSize: 18, color: "var(--ink)", margin: 0, maxWidth: "80ch" }}>{res.summary}</p>)}
               {res.reason?.length > 0 && (
                 <section className="card">
                   <h2>How the recommendation was reached</h2>
@@ -246,7 +256,7 @@ export default function Review() {
                   <p className="small dim" style={{ margin: 0 }}>The candidate&apos;s view of the interview itself. It is never part of the score.</p>
                 </div>
               )}
-              <div className="card stack">
+              <div className="card stack" id="decide" style={{ scrollMarginTop: 80 }}>
                 {s.candidate_questions?.length > 0 && (<>
                   <h3>The candidate asked</h3>
                   {s.candidate_questions.map((q: any, i: number) => (
@@ -261,11 +271,12 @@ export default function Review() {
                   <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
                   Share feedback: per criterion, the reasoning and the candidate's own words. Never scores.
                 </label>
-                <div className="row">
+                <div className="row wrapflex">
                   {(["advance", "hold", "reject"] as const).map((x) => (
-                    <button key={x} className={`btn sm ${ev?.decision === x ? "on" : ""}`} disabled={!res} onClick={() => decide(x)}>{x}</button>
+                    <button key={x} className={`btn ${ev?.decision === x ? "on" : x === "reject" ? "danger" : ""}`} disabled={!res || saving} onClick={() => decide(x)}>{DEC_TEXT[x]}</button>
                   ))}
                 </div>
+                <p className="small dim" style={{ margin: 0 }}>Advance or reject is shown to the candidate on their link; hold stays internal.</p>
                 {ev?.decided_at && <div className="small dim">Recorded {new Date(ev.decided_at).toLocaleString()}: {ev.decision}</div>}
               </div>
 

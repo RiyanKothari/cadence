@@ -112,6 +112,57 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
   );
 }
 
+const REC: Record<string, string> = { advance: "Advance", review: "Review", reject: "Reject" };
+const ago = (iso: string) => {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+};
+
+// Finished interviews, newest first. Undecided ones are the recruiter's to-do list; decided ones stay visible below them.
+function Inbox() {
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => {
+    const load = () => api("/api/inbox", { admin: true }).then(setRows).catch(() => setRows([]));
+    load();
+    const t = setInterval(load, 15000);   // an evaluation finishing a minute after the call shows up without a reload
+    return () => clearInterval(t);
+  }, []);
+  if (!rows || !rows.length) return null;
+  const open = rows.filter((r) => !r.decision);
+  const list = showAll ? rows : open.slice(0, 8);
+  return (
+    <section className="card stack" aria-labelledby="inbox-h">
+      <div className="row between">
+        <div><h2 id="inbox-h">{open.length ? `Waiting for your decision · ${open.length}` : "All caught up"}</h2>
+          <p className="small" style={{ margin: "2px 0 0" }}>Finished interviews. Maya recommends; you decide.</p></div>
+        {rows.length > open.length && <button className="btn sm ghost" onClick={() => setShowAll(!showAll)}>{showAll ? "Only undecided" : `Show decided too (${rows.length - open.length})`}</button>}
+      </div>
+      {!list.length && <p className="small dim" style={{ margin: 0 }}>Every finished interview has a decision.</p>}
+      {!!list.length && (
+        <table>
+          <thead><tr><th>Candidate</th><th>Role</th><th>Maya&apos;s read</th><th>Decision</th><th className="num">Finished</th></tr></thead>
+          <tbody>
+            {list.map((r) => (
+              <tr key={r.id} className="click" onClick={() => (window.location.href = `/recruiter/sessions/${r.id}`)}>
+                <td><Link href={`/recruiter/sessions/${r.id}`}><b>{r.name || "Candidate"}</b></Link>
+                  {r.status === "abandoned" && <span className="small dim"> · ended early</span>}
+                  {r.flags > 0 && <span className="pill warn" style={{ marginLeft: 6 }}>{r.flags} note{r.flags > 1 ? "s" : ""}</span>}</td>
+                <td className="muted">{r.role}</td>
+                <td style={{ whiteSpace: "nowrap" }}>{r.recommendation ? <><span className={`pill ${r.recommendation}`}>{REC[r.recommendation] || r.recommendation}</span>
+                  {r.overall != null && <span className="small dim"> {Number(r.overall).toFixed(1)}/4</span>}</>
+                  : <span className="small dim">{r.evaluation === "failed" ? "Couldn't score; read it yourself" : "Scoring…"}</span>}</td>
+                <td>{r.decision ? <span className={`pill ${r.decision}`}>{r.decision[0].toUpperCase() + r.decision.slice(1)}</span> : <span className="small" style={{ color: "var(--warn)", fontWeight: 600 }}>To decide</span>}</td>
+                <td className="num small muted">{ago(r.created_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 export default function Recruiter() {
   const [rows, setRows] = useState<any[] | null>(null);
   const [creating, setCreating] = useState(false);
@@ -127,6 +178,8 @@ export default function Recruiter() {
             <button className="btn primary" onClick={() => setCreating(!creating)}>{creating ? "Cancel" : "New interview"}</button>
           </div>
           {creating && <Create onDone={(id) => router.push(`/recruiter/interviews/${id}`)} />}
+          {!creating && <Inbox />}
+          <h2 style={{ margin: "8px 0 -4px" }}>Roles</h2>
           <div className="card" style={{ padding: "6px 18px" }}>
             <table>
               <thead><tr><th>Role</th><th>Language</th><th>Length</th><th>Criteria</th><th className="num">Candidates</th></tr></thead>

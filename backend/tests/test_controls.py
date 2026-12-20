@@ -52,3 +52,6 @@ async def test_feedback_only_after_the_interview(server):
         assert fb["rating"] == 4 and fb["tags"] == ["clear_questions"] and fb["comment"] == "Good pace."
         ops = (await h.get("/api/ops/summary")).json()["candidate_feedback"]
         assert ops["n"] == 1 and ops["avg"] == 4
+        # The finished interview lands in the recruiter's queue, undecided, and leaves "to decide" once a person decides.
+        row = next(x for x in (await h.get("/api/inbox")).json() if x["id"] == sid)
+        assert row["role"] == iv["title"] and row["decision"] == ""

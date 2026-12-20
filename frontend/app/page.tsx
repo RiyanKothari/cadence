@@ -46,7 +46,7 @@ export default function Home() {
         <section className="wrap" style={{ paddingTop: "7vh", paddingBottom: 40 }}>
           <h1 style={{ maxWidth: 820 }}>First-round interviews, spoken by an AI, decided by people.</h1>
           <p style={{ fontSize: 19, marginTop: 18, maxWidth: 640 }}>
-            Maya interviews candidates by voice in English or Hindi, follows up like a good interviewer, and keeps to time.
+            Maya interviews candidates by voice in English, Hindi and five more Indian languages, follows up like a good interviewer, and keeps to time.
             You get a recommendation where every score can be played back in the candidate&apos;s own voice.
           </p>
           <div className="row wrapflex" style={{ marginTop: 26 }}>

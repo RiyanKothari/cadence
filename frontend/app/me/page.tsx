@@ -16,6 +16,7 @@ export default function Me() {
   const [apps, setApps] = useState<any[]>([]);
   const [saved, setSaved] = useState("");
   const [err, setErr] = useState("");
+  const [uploading, setUploading] = useState(false);
   useEffect(() => {
     if (!candToken()) { router.push("/account?next=/me"); return; }
     api("/api/me", { cand: true }).then(setMe).catch(() => router.push("/account?next=/me"));
@@ -34,17 +35,26 @@ export default function Me() {
   }
   async function upload(file: File) {
     setErr("");
+    setUploading(true);
     const fd = new FormData();
     fd.append("file", file);
     const r = await fetch(`${API}/api/me/resume`, { method: "POST", body: fd, headers: { Authorization: `Bearer ${candToken()}` } });
     const d = await r.json().catch(() => ({}));
+    setUploading(false);
     if (r.ok) setMe(d); else setErr(typeof d.detail === "string" ? d.detail : "That file couldn't be read.");
   }
+  // What's still missing, so the first interview is tailored rather than generic.
+  const todo = [!me.resume_words && "your resume (Maya tailors questions to it)", !me.languages.length && "the languages you're comfortable in",
+    !me.academics?.degree && "your degree"].filter(Boolean) as string[];
+  const STEP: Record<string, string> = { created: "Interview not started", consented: "Interview not started", live: "Interview in progress",
+    completed: "Interview done · with the hiring team", abandoned: "Ended early · with the hiring team", withdrawn: "Withdrawn" };
+  const DEC: Record<string, [string, string]> = { "moving forward": ["good", "Moving forward"], "not moving forward": ["bad", "Not moving forward"] };
   return (
     <>
       <CandNav />
       <main className="wrap stack" style={{ paddingTop: 36, paddingBottom: 64 }}>
         <h1 style={{ fontSize: 36 }}>Hi {me.name.split(" ")[0]}</h1>
+        {todo.length > 0 && <div className="notice warn" role="status">Before your next interview, add {todo.join(", ")}.</div>}
         <div className="split">
           <section className="card stack">
             <div className="row between"><h2>Your applications</h2><Link className="btn sm" href="/jobs">Find roles</Link></div>
@@ -52,7 +62,8 @@ export default function Me() {
             {apps.map((a) => (
               <div key={a.token} className="row between wrapflex" style={{ borderTop: "1px solid var(--line)", paddingTop: 10 }}>
                 <div><b>{a.title}</b> <span className="small dim">{a.company}</span>
-                  <div className="small">{a.outcome ? `Decided: ${a.outcome}` : a.step}</div></div>
+                  <div className="small" style={{ marginTop: 3 }}>{a.outcome && DEC[a.outcome] ? <span className={`pill ${DEC[a.outcome][0]}`}>{DEC[a.outcome][1]}</span>
+                    : a.outcome ? `Decided: ${a.outcome}` : STEP[a.status] || a.step}</div></div>
                 <Link className={`btn sm ${a.status === "created" || a.status === "consented" || a.status === "live" ? "primary" : ""}`} href={`/s/${a.token}`}>
                   {a.status === "created" || a.status === "consented" ? "Start the interview" : a.status === "live" ? "Continue" : "See your record"}</Link>
               </div>
@@ -64,7 +75,7 @@ export default function Me() {
             <div><label htmlFor="nm">Name</label><input id="nm" value={me.name} onChange={(e) => setMe({ ...me, name: e.target.value })} /></div>
             <div>
               <label>Languages you&apos;re comfortable interviewing in</label>
-              <div className="row">{LANGS.map(([c, l]) => (
+              <div className="row wrapflex" style={{ gap: "8px 18px" }}>{LANGS.map(([c, l]) => (
                 <label key={c} className="check small"><input type="checkbox" checked={me.languages.includes(c)} onChange={() => toggleLang(c)} /> {l}</label>))}</div>
             </div>
             <div className="grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
@@ -72,7 +83,9 @@ export default function Me() {
             </div>
             <div>
               <label htmlFor="cv">Resume {me.resume_name && <span className="dim">· {me.resume_name}, {me.resume_words} words</span>}</label>
-              <input id="cv" type="file" accept=".pdf,.docx,.txt,application/pdf" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+              <input id="cv" type="file" disabled={uploading} accept=".pdf,.docx,.txt,application/pdf" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+              {uploading && <div className="hint" role="status">Reading your resume…</div>}
+              {!uploading && me.resume_words > 0 && <div className="hint">Saved. Maya will ask about your own projects, using the same criteria as everyone else.</div>}
             </div>
             {err && <p className="err" role="alert">{err}</p>}
             <div className="row"><button className="btn primary" onClick={save}>Save profile</button><span className="small dim" role="status">{saved}</span></div>
