@@ -229,6 +229,27 @@ async def api_patch_interview(iid: str, body: PlanPatch):
         return iv_out(iv)
 
 
+@app.delete("/api/interviews/{iid}", dependencies=[Depends(admin)])
+async def api_delete_interview(iid: str):
+    """Delete a role with its sessions, transcripts, metrics and evaluations. Refused while an interview is live."""
+    async with db.session() as s:
+        iv = await s.get(models.Interview, iid)
+        if not iv:
+            raise HTTPException(404)
+        sids = list((await s.execute(select(models.Session.id, models.Session.status)
+                                     .where(models.Session.interview_id == iid))).all())
+        if any(st == "live" for _, st in sids):
+            raise HTTPException(409, "An interview for this role is live right now. Try again when it ends.")
+        ids = [i for i, _ in sids]
+        if ids:
+            for m in (models.Evaluation, models.TurnMetric, models.Turn):
+                await s.execute(delete(m).where(m.session_id.in_(ids)))
+            await s.execute(delete(models.Session).where(models.Session.id.in_(ids)))
+        await s.delete(iv)
+        await s.commit()
+        return {"deleted": iid, "sessions": len(ids)}
+
+
 @app.post("/api/interviews/{iid}/replan", dependencies=[Depends(admin)])
 async def api_replan(iid: str):
     """Write the question plan again from the role and criteria. For when the model was down at creation and the plan used template

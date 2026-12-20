@@ -43,3 +43,14 @@ async def test_replan_rewrites_and_editing_drops_stale_translations(server):
         r = await h.patch(f"/api/interviews/{iv['id']}", json={"questions": {pid: "Walk me through a system you designed end to end. What would you change now?"}})
         assert r.status_code == 200 and r.json()["plan_i18n"] == {}
         assert (await h.post("/api/interviews/nope/replan")).status_code == 404
+
+
+async def test_delete_role_removes_it_and_its_sessions(server):
+    import httpx
+    from tests.conftest import make_interview
+    iv, tok = await make_interview(server)
+    async with httpx.AsyncClient(base_url=f"http://{server}", timeout=20) as c:
+        r = await c.delete(f"/api/interviews/{iv['id']}")
+        assert r.status_code == 200 and r.json()["sessions"] == 1
+        assert (await c.get(f"/api/interviews/{iv['id']}")).status_code == 404
+        assert (await c.delete(f"/api/interviews/{iv['id']}")).status_code == 404

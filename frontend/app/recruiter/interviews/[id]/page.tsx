@@ -37,6 +37,12 @@ export default function InterviewPage() {
     await api(`/api/interviews/${id}`, { method: "PATCH", admin: true, body: JSON.stringify({ is_open: iv.is_open === false }) });
     load();
   }
+  async function removeRole() {
+    const n = (iv.sessions || []).length;
+    if (!confirm(`Delete "${iv.title}"${n ? ` and its ${n} interview${n > 1 ? "s" : ""} (transcripts and evaluations)` : ""}? This can't be undone.`)) return;
+    try { await api(`/api/interviews/${id}`, { method: "DELETE", admin: true }); router.push("/recruiter"); }
+    catch (e: any) { alert(e?.message || "Couldn't delete this role."); }
+  }
   async function exportCsv() {
     const r = await fetch(`${API}/api/interviews/${id}/export.csv`, { headers: { "X-Admin": adminKey() } });
     const url = URL.createObjectURL(await r.blob());
@@ -69,6 +75,7 @@ export default function InterviewPage() {
               <a className="btn ghost" href={link} target="_blank" rel="noreferrer">Try it as a candidate</a>
               <button className="btn ghost" onClick={togglePosted} aria-pressed={!!iv.posted}>{iv.posted ? "Remove from job board" : "List on job board"}</button>
               <button className="btn ghost" onClick={toggleOpen} aria-pressed={iv.is_open === false}>{iv.is_open === false ? "Reopen the link" : "Close to new candidates"}</button>
+              <button className="btn ghost danger" onClick={removeRole}>Delete role</button>
             </div>
             {iv.is_open === false && <p className="small" style={{ margin: "8px 0 0", width: "100%" }}>This link is closed: new candidates see that it no longer takes applicants. Anyone who already joined can still finish.</p>}
           </div>
