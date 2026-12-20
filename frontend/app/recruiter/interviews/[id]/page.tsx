@@ -95,7 +95,7 @@ export default function InterviewPage() {
                       <td>{s.decision ? <span className={`pill ${s.decision === "advance" ? "advance" : s.decision === "reject" ? "reject" : "review"}`}>{s.decision}</span> : <span className="dim">–</span>}</td>
                     </tr>
                   ))}
-                  {!iv.sessions.length && <tr><td colSpan={5} className="dim">No candidates yet. Send them the link above; they appear here the moment they join.</td></tr>}
+                  {!(iv.sessions || []).length && <tr><td colSpan={5} className="dim">No candidates yet. Send them the link above; they appear here the moment they join.</td></tr>}
                 </tbody>
               </table>
             </div>
