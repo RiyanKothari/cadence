@@ -79,9 +79,9 @@ export class Proctor {
         baseOptions: { modelAssetPath: FACE_MODEL, delegate: "GPU" }, runningMode: "VIDEO", numFaces: 3, outputFaceBlendshapes: true,
       });
       ObjectDetector.createFromOptions(files, {
-        baseOptions: { modelAssetPath: OBJ_MODEL, delegate: "GPU" }, runningMode: "VIDEO", scoreThreshold: 0.45, maxResults: 6,
+        baseOptions: { modelAssetPath: OBJ_MODEL, delegate: "GPU" }, runningMode: "VIDEO", scoreThreshold: 0.35, maxResults: 6,
         categoryAllowlist: ["cell phone", "person", "laptop", "tv", "book"],
-      }).then((d) => { this.obj = d; this.objTimer = setInterval(() => this.objects(), 1500); }).catch(() => {});
+      }).then((d) => { this.obj = d; this.objTimer = setInterval(() => this.objects(), 1000); }).catch(() => {});
     } catch {
       // The checks could not load (old browser, blocked network): the interview goes on and the reviewer is told.
       this.emit({ kind: "camera_checks_unavailable" });
@@ -163,7 +163,7 @@ export class Proctor {
     const cats = (r.detections || []).map((d: any) => d.categories?.[0]).filter(Boolean);
     const has = (n: string, s = 0.5) => cats.some((c: any) => c.categoryName === n && c.score >= s);
     // two sightings in a row before anything is noted: one frame is not evidence
-    this.phoneHits = has("cell phone") ? this.phoneHits + 1 : 0;
+    this.phoneHits = has("cell phone", 0.4) ? this.phoneHits + 1 : 0;
     if (this.phoneHits === 2) this.emit({ kind: "phone_seen" });
     this.screenHits = has("laptop", 0.55) || has("tv", 0.55) ? this.screenHits + 1 : 0;
     if (this.screenHits === 2) this.emit({ kind: "screen_in_view" });
