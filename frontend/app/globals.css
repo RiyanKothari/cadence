@@ -156,3 +156,27 @@ input[type="file"]:hover { border-color: var(--ink2); }
 input[type="file"]::file-selector-button { font: inherit; font-weight: 600; margin-right: 12px; padding: 7px 14px; border-radius: 7px;
   border: 1px solid var(--ink); background: var(--ink); color: var(--paper); cursor: pointer; }
 input[type="file"]:disabled { opacity: .5; cursor: progress; }
+
+/* Dropdowns: one look everywhere. A drawn chevron instead of the browser's, room for long option text, a clear hover and focus. */
+select {
+  appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 40px; line-height: 1.35;
+  text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%234F4A41' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 14px center; background-size: 12px 8px;
+  transition: border-color .12s, background-color .12s, box-shadow .12s;
+}
+select:hover { border-color: var(--ink2); background-color: var(--paper); }
+select:focus-visible { box-shadow: 0 0 0 3px var(--cand-t); }
+select:disabled { opacity: .55; cursor: not-allowed; }
+select option { font: 15px var(--sans); color: var(--ink); background: var(--surface); padding: 8px; white-space: normal; }
+select option:checked { background: var(--sunk); font-weight: 600; }
+
+/* Text boxes that grow with their text, so a question is read whole rather than through a two-line window. */
+textarea.autogrow { field-sizing: content; min-height: 76px; max-height: 420px; resize: vertical; }
+textarea::-webkit-scrollbar { width: 8px; }
+textarea::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 8px; }
+
+/* One row per question in a plan: the topic on the left, its wording on the right. */
+.plan-row { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 18px; align-items: start;
+  padding-top: 14px; border-top: 1px solid var(--line); }
+@media (max-width: 760px) { .plan-row { grid-template-columns: 1fr; gap: 8px; } }

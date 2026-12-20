@@ -24,3 +24,22 @@ def test_model_criteria_are_marked_as_written_for_the_role():
 def test_model_down_falls_back_and_says_so():
     crit, src = asyncio.run(suggest_criteria_with_source(Down(), "Support Associate", ""))
     assert src == "default" and len(crit) >= 3
+
+
+async def test_replan_rewrites_and_editing_drops_stale_translations(server):
+    import httpx
+    from tests.conftest import make_interview
+    iv, _ = await make_interview(server, languages=["en-IN", "hi-IN"])
+    async with httpx.AsyncClient(base_url=f"http://{server}", timeout=30) as h:
+        r = await h.post(f"/api/interviews/{iv['id']}/replan")
+        assert r.status_code == 200 and any(p["source"] == "model" for p in r.json()["plan"])
+        # Pretend a Hindi translation was cached, then edit a question: the cache must go.
+        from app import db, models
+        async with db.session() as s:
+            row = await s.get(models.Interview, iv["id"])
+            row.plan_i18n = {"hi-IN": [{"id": "x", "question": "पुराना सवाल?"}]}
+            await s.commit()
+        pid = r.json()["plan"][0]["id"]
+        r = await h.patch(f"/api/interviews/{iv['id']}", json={"questions": {pid: "Walk me through a system you designed end to end. What would you change now?"}})
+        assert r.status_code == 200 and r.json()["plan_i18n"] == {}
+        assert (await h.post("/api/interviews/nope/replan")).status_code == 404

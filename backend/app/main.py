@@ -213,7 +213,10 @@ async def api_patch_interview(iid: str, body: PlanPatch):
         iv = await s.get(models.Interview, iid)
         if not iv:
             raise HTTPException(404)
-        iv.plan = [{**p, "question": body.questions.get(p["id"], p["question"])[:400]} for p in iv.plan]
+        new_plan = [{**p, "question": body.questions.get(p["id"], p["question"])[:400]} for p in iv.plan]
+        if new_plan != iv.plan:
+            iv.plan_i18n = {}              # an edited question must not be asked in its old wording in another language
+        iv.plan = new_plan
         if body.role_facts is not None:
             iv.role_facts = body.role_facts
         if body.resume_mode is not None:
@@ -222,6 +225,23 @@ async def api_patch_interview(iid: str, body: PlanPatch):
             iv.is_open = body.is_open
         if body.posted is not None:
             iv.posted = body.posted
+        await s.commit()
+        return iv_out(iv)
+
+
+@app.post("/api/interviews/{iid}/replan", dependencies=[Depends(admin)])
+async def api_replan(iid: str):
+    """Write the question plan again from the role and criteria. For when the model was down at creation and the plan used template
+    wording. Applies to candidates who join from now on; anyone mid-interview keeps the plan they started with."""
+    async with db.session() as s:
+        iv = await s.get(models.Interview, iid)
+        if not iv:
+            raise HTTPException(404)
+        plan = await build_plan(get_deps().llm, iv.title, iv.job_description, iv.language, iv.duration_min, iv.criteria)
+        if not any(p.get("source") == "model" for p in plan):
+            raise HTTPException(503, "The language model didn't answer, so the plan is unchanged. Try again in a minute.")
+        iv.plan = plan
+        iv.plan_i18n = {}                  # translations of the old wording would be stale; they are rebuilt on first use
         await s.commit()
         return iv_out(iv)
 

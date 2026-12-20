@@ -15,6 +15,15 @@ export default function InterviewPage() {
   const [facts, setFacts] = useState<string | null>(null);
   const [resumeMode, setResumeMode] = useState<string | null>(null);
   const load = () => api(`/api/interviews/${id}`, { admin: true }).then(setIv);
+  const [replanning, setReplanning] = useState(false);
+  const [replanErr, setReplanErr] = useState("");
+  async function replan() {
+    setReplanning(true);
+    setReplanErr("");
+    try { setIv(await api(`/api/interviews/${id}/replan`, { method: "POST", admin: true })); setEdit({}); }
+    catch (e: any) { setReplanErr(e?.message || "Couldn't rewrite the plan."); }
+    setReplanning(false);
+  }
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [id]);
   if (!iv) return <><Nav /><Gate><div className="wrap page-head"><p>Loading the interview…</p></div></Gate></>;
   const link = typeof window !== "undefined" ? `${location.origin}/i/${iv.slug}` : "";
@@ -64,7 +73,7 @@ export default function InterviewPage() {
             {iv.is_open === false && <p className="small" style={{ margin: "8px 0 0", width: "100%" }}>This link is closed: new candidates see that it no longer takes applicants. Anyone who already joined can still finish.</p>}
           </div>
 
-          <div className="split">
+          <div className="stack">
             <div className="card">
               <div className="row between"><h2>Candidates</h2><span className="small dim">refreshes every 5 s</span></div>
               <table style={{ marginTop: 10 }}>
@@ -84,38 +93,53 @@ export default function InterviewPage() {
               </table>
             </div>
             <div className="card stack">
-              <h2>Question plan</h2>
-              <p className="small" style={{ margin: 0 }}>Must-haves are asked first. If time runs short the lowest-weight topic is skipped, never rushed, and a skipped topic never counts against the candidate.</p>
+              <div className="row between wrapflex">
+                <h2>Question plan</h2>
+                {(Object.keys(edit).length > 0 || facts !== null || resumeMode !== null) && <button className="btn primary sm" onClick={save}>Save changes</button>}
+              </div>
+              {iv.plan.some((p: any) => p.source === "template") && (
+                <div className="notice warn row between wrapflex" style={{ gap: 12 }}>
+                  <span>{iv.plan.every((p: any) => p.source === "template") ? "These are" : "Some of these are"} Cadence&apos;s general questions: the language model didn&apos;t answer when this interview was created. Rewrite them for this role, or edit them by hand.</span>
+                  <button className="btn sm primary" disabled={replanning} onClick={replan}>{replanning ? "Rewriting…" : "Rewrite with Evon"}</button>
+                </div>
+              )}
+              {replanErr && <p className="err" role="alert" style={{ margin: 0 }}>{replanErr}</p>}
+              <p className="small" style={{ margin: 0, maxWidth: "75ch" }}>Must-haves are asked first. If time runs short the lowest-weight topic is skipped, never rushed, and a skipped topic never counts against the candidate. Maya asks each question as written, then follows up on what the candidate actually says.</p>
               {iv.plan.map((p: any, i: number) => {
                 const c = cmap[p.criterion_id];
                 return (
-                  <div key={p.id}>
-                    <div className="row small" style={{ marginBottom: 6 }}>
-                      <b>{i + 1}. {c?.name}</b>
-                      {c?.must_have && <span className="pill warn">must-have</span>}
-                      <span className="dim">~{Math.round(p.budget_s / 60)} min · up to {p.max_probes} follow-up{p.max_probes > 1 ? "s" : ""}</span>
+                  <div key={p.id} className="plan-row">
+                    <div>
+                      <div style={{ fontWeight: 600 }}>{i + 1}. {c?.name}</div>
+                      {c?.description && <div className="small dim" style={{ margin: "3px 0 6px" }}>{c.description}</div>}
+                      <div className="row wrapflex small" style={{ gap: 6 }}>
+                        {c?.must_have && <span className="pill warn">must-have</span>}
+                        <span className="pill">~{Math.round(p.budget_s / 60)} min</span>
+                        <span className="pill">up to {p.max_probes} follow-up{p.max_probes > 1 ? "s" : ""}</span>
+                      </div>
                     </div>
-                    <textarea style={{ minHeight: 64 }} value={edit[p.id] ?? p.question} onChange={(e) => setEdit({ ...edit, [p.id]: e.target.value })} />
+                    <textarea className="autogrow" aria-label={`Question for ${c?.name}`} value={edit[p.id] ?? p.question} onChange={(e) => setEdit({ ...edit, [p.id]: e.target.value })} />
                   </div>
                 );
               })}
-              <p className="small dim" style={{ margin: 0 }}>Maya asks each question as written here, then follows up based on what the candidate actually says.</p>
               <div className="hr" />
+              <div className="grid g2" style={{ alignItems: "start" }}>
               <div>
                 <label htmlFor="facts">Role facts Maya may share</label>
-                <textarea id="facts" value={facts ?? iv.role_facts ?? ""} onChange={(e) => setFacts(e.target.value)} placeholder={"One fact per line, e.g.\nThe role is hybrid, three days a week in Bengaluru."} />
+                <textarea id="facts" className="autogrow" value={facts ?? iv.role_facts ?? ""} onChange={(e) => setFacts(e.target.value)} placeholder={"One fact per line, e.g.\nThe role is hybrid, three days a week in Bengaluru."} />
                 <div className="hint">Candidates can ask about the role at the end. Maya answers only with these lines; anything else is passed to you.</div>
               </div>
               <div>
                 <label htmlFor="resume-mode">Candidate resumes</label>
-                <select id="resume-mode" value={resumeMode ?? iv.resume_mode ?? "optional"} onChange={(e) => setResumeMode(e.target.value)} style={{ maxWidth: 420 }}>
+                <select id="resume-mode" value={resumeMode ?? iv.resume_mode ?? "optional"} onChange={(e) => setResumeMode(e.target.value)}>
                   <option value="optional">Ask for a resume and tailor questions to it (optional)</option>
                   <option value="required">Require a resume and tailor questions to it</option>
                   <option value="off">Don&apos;t ask for a resume</option>
                 </select>
                 <div className="hint">Applies to candidates who join from now on. Tailoring changes only the example a question is about, never the criteria or rubric.</div>
               </div>
-              {(Object.keys(edit).length > 0 || facts !== null || resumeMode !== null) && <button className="btn primary" onClick={save}>Save changes</button>}
+              </div>
+              {(Object.keys(edit).length > 0 || facts !== null || resumeMode !== null) && <div><button className="btn primary" onClick={save}>Save changes</button></div>}
             </div>
           </div>
           {scored.length > 0 && (

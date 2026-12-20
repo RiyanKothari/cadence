@@ -62,7 +62,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
       </div>
       <div>
         <label htmlFor="proctoring">Proctoring</label>
-        <select id="proctoring" value={proctoring} onChange={(e) => setProctoring(e.target.value)} style={{ maxWidth: 520 }}>
+        <select id="proctoring" value={proctoring} onChange={(e) => setProctoring(e.target.value)}>
           <option value="camera">Camera and screen: face, gaze, phone and other people in view; tabs, displays, typing</option>
           <option value="basic">Screen only: tabs, displays, full screen, typing</option>
           <option value="off">Off</option>
@@ -80,10 +80,10 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
           </div>
         )}
       </div>
-      <div><label htmlFor="jd">Job description (optional, used to suggest criteria and questions)</label><textarea id="jd" value={jd} onChange={(e) => setJd(e.target.value)} /></div>
+      <div><label htmlFor="jd">Job description (optional, used to suggest criteria and questions)</label><textarea id="jd" className="autogrow" value={jd} onChange={(e) => setJd(e.target.value)} /></div>
       <div>
         <label htmlFor="resume-mode">Candidate resumes</label>
-        <select id="resume-mode" value={resumeMode} onChange={(e) => setResumeMode(e.target.value)} style={{ maxWidth: 420 }}>
+        <select id="resume-mode" value={resumeMode} onChange={(e) => setResumeMode(e.target.value)}>
           <option value="optional">Ask for a resume and tailor questions to it (optional for the candidate)</option>
           <option value="required">Require a resume and tailor questions to it</option>
           <option value="off">Don&apos;t ask for a resume; same wording for everyone</option>
@@ -91,7 +91,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
         <div className="hint">Tailoring changes only the example each question is about. The criteria, rubric and difficulty stay the same for every candidate.</div>
       </div>
       <div><label htmlFor="facts">Role facts Maya may share (optional, one per line)</label>
-        <textarea id="facts" value={facts} onChange={(e) => setFacts(e.target.value)} placeholder={"The role is hybrid, three days a week in the Bengaluru office.\nShortlisted candidates have one live technical round within a week."} />
+        <textarea id="facts" className="autogrow" value={facts} onChange={(e) => setFacts(e.target.value)} placeholder={"The role is hybrid, three days a week in the Bengaluru office.\nShortlisted candidates have one live technical round within a week."} />
         <div className="hint">At the end, candidates can ask about the role. Maya answers only with these lines, word for word; anything else (and pay, unless you list it) is passed to you rather than guessed.</div></div>
       <div className="row between">
         <label style={{ margin: 0 }}>Evaluation criteria</label>

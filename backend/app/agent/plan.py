@@ -1,6 +1,7 @@
 """Turning a role and criteria into a question plan, and choosing what to ask next under a time budget."""
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 
@@ -12,7 +13,8 @@ DEFAULT_ANCHORS = {
     "3": "Specific: concrete example, their own contribution, and the reasoning behind it.",
     "4": "Specific and reflective: trade-offs weighed, measurable result, adapts when probed.",
 }
-OPEN_S, WRAP_S = 45, 50   # seconds reserved for the introduction and the close
+OPEN_S, WRAP_S = 45, 50
+log = logging.getLogger("cadence.plan")   # seconds reserved for the introduction and the close
 
 
 def _cid() -> str:
@@ -48,8 +50,9 @@ async def suggest_criteria_with_source(llm: LLM, title: str, jd: str) -> tuple[l
         got = normalize_criteria(data.get("criteria", []))
         if len(got) >= 2:
             return got, "model"
-    except LLMError:
-        pass
+        log.warning("criteria: the model returned %d usable criteria; using the general set", len(got))
+    except LLMError as e:
+        log.warning("criteria: the model failed (%s); using the general set", str(e)[:200])
     from ..providers.llm import _fake_criteria
     return normalize_criteria(_fake_criteria(title)["criteria"]), "default"
 
@@ -96,7 +99,8 @@ async def build_plan(llm: LLM, title: str, jd: str, language: str, duration_min:
                 "Criteria:\n" + "\n".join(f"- criterion_id={c['id']} | {c['name']}: {c['description']}" for c in cs))
         try:
             data = await llm.json("plan", system, user, hint={"title": title, "criteria": cs, "duration_min": duration_min})
-        except LLMError:
+        except LLMError as e:
+            log.warning("plan: the model failed (%s); unwritten topics use the template question", str(e)[:200])
             return {}
         got = {}
         for q in data.get("questions", []) if isinstance(data, dict) else []:
@@ -109,6 +113,9 @@ async def build_plan(llm: LLM, title: str, jd: str, language: str, duration_min:
     missing = [c for c in criteria if c["id"] not in by_c]
     if missing:                            # one more try, for just the criteria that came back unusable or not at all
         by_c |= await ask(missing)
+    still = [c["name"] for c in criteria if c["id"] not in by_c]
+    if still:
+        log.warning("plan: no usable model question for %s; using the template wording", ", ".join(still))
     plan = []
     for c in criteria:
         q = by_c.get(c["id"]) or {}
