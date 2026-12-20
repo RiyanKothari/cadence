@@ -32,8 +32,8 @@ function Ladder({ anchors, score }: { anchors: Record<string, string>; score: nu
 }
 
 export default function Scorecard({ res, criteria, audio, jump }: { res: any; criteria: any[]; audio: { play: (id: string) => void; playing: string }; jump: (id: string) => void }) {
-  const [open, setOpen] = useState<string>(res.criteria[0]?.criterion_id || "");
-  const anchors = Object.fromEntries(criteria.map((c: any) => [c.id, c.anchors || {}]));
+  const [open, setOpen] = useState<string>((res.criteria || [])[0]?.criterion_id || "");
+  const anchors = Object.fromEntries((criteria || []).map((c: any) => [c.id, c.anchors || {}]));
   return (
     <section className="card" style={{ padding: 0 }}>
       <div style={{ padding: "20px 22px 6px" }}>
@@ -43,7 +43,7 @@ export default function Scorecard({ res, criteria, audio, jump }: { res: any; cr
       <table>
         <thead><tr><th style={{ paddingLeft: 22 }}>Criterion</th><th className="num">Weight</th><th className="num">Score</th><th>Level</th><th>Based on</th></tr></thead>
         <tbody>
-          {res.criteria.map((c: any) => {
+          {(res.criteria || []).map((c: any) => {
             const isOpen = open === c.criterion_id;
             return [
               <tr key={c.criterion_id} className="click" onClick={() => setOpen(isOpen ? "" : c.criterion_id)} aria-expanded={isOpen}>
@@ -62,7 +62,7 @@ export default function Scorecard({ res, criteria, audio, jump }: { res: any; cr
                         <Ladder anchors={anchors[c.criterion_id]} score={c.score} />
                         {c.samples?.length > 1 && (
                           <p className="small dim" style={{ margin: "10px 0 0" }}>
-                            Scored independently {c.samples.length} times: {c.samples.map((x: any) => x ?? "–").join(", ")}. The median is used; disagreement lowers confidence.
+                            Scored independently {(c.samples || []).length} times: {(c.samples || []).map((x: any) => x ?? "–").join(", ")}. The median is used; disagreement lowers confidence.
                           </p>
                         )}
                       </div>
@@ -89,7 +89,7 @@ export default function Scorecard({ res, criteria, audio, jump }: { res: any; cr
                           <div>
                             <div className="label">What Maya asked{c.tailored_from?.anchor ? `, tailored to "${c.tailored_from.anchor}" from the resume` : ""}</div>
                             <ul style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 6 }}>
-                              {c.asked.map((q: any, i: number) => (
+                              {(c.asked || []).map((q: any, i: number) => (
                                 <li key={i} className="small"><b>{ACT_TEXT[q.act] || q.act}:</b> {q.text}</li>
                               ))}
                             </ul>
@@ -109,8 +109,8 @@ export default function Scorecard({ res, criteria, audio, jump }: { res: any; cr
 }
 
 export function ResumePanel({ p, tailored, plan, criteria }: { p: any; tailored: Record<string, any>; plan: any[]; criteria: any[] }) {
-  const crit = Object.fromEntries(criteria.map((c: any) => [c.id, c.name]));
-  const items = plan.filter((x: any) => tailored?.[x.id]);
+  const crit = Object.fromEntries((criteria || []).map((c: any) => [c.id, c.name]));
+  const items = (plan || []).filter((x: any) => tailored?.[x.id]);
   return (
     <section className="card">
       <div className="row between wrapflex">
@@ -123,7 +123,7 @@ export function ResumePanel({ p, tailored, plan, criteria }: { p: any; tailored:
         <table style={{ marginTop: 14 }}>
           <thead><tr><th>Criterion</th><th>Standard question</th><th>Asked as, for this candidate</th><th>Resume line it rests on</th></tr></thead>
           <tbody>
-            {items.map((x: any) => (
+            {(items || []).map((x: any) => (
               <tr key={x.id}>
                 <td><b>{crit[x.criterion_id]}</b></td>
                 <td className="small muted">{tailored[x.id].original}</td>

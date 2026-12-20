@@ -121,8 +121,8 @@ export default function Review() {
           </Safe>
 
           <Safe name="timeline">
-          {d.turns.length > 0 && (() => {
-            const segs: Seg[] = d.turns.filter((t: any) => t.duration_s > 0).map((t: any) => ({ who: t.role === "ai" ? "ai" : "candidate", start: t.started_s, dur: t.duration_s, id: t.id, cut: t.interrupted }));
+          {(d.turns || []).length > 0 && (() => {
+            const segs: Seg[] = (d.turns || []).filter((t: any) => t.duration_s > 0).map((t: any) => ({ who: t.role === "ai" ? "ai" : "candidate", start: t.started_s, dur: t.duration_s, id: t.id, cut: t.interrupted }));
             const pins: Pin[] = (res?.criteria || []).flatMap((c: any) => (c.evidence || []).slice(0, 1).map((e: any) => ({ at: e.start_s, label: `${c.name}: ${c.score ?? "–"}/4`, turnId: e.turn_id, tone: c.score >= 3 ? "good" : c.score === 2 ? "warn" : "bad" })));
             const end = Math.max(q.interview_s || 0, ...segs.map((x) => x.start + x.dur));
             const total = s.status === "live" ? Math.max(q.budget_s || 0, end) : Math.max(end, 1);   // a finished interview fills the strip
@@ -148,7 +148,7 @@ export default function Review() {
               {res.reason?.length > 0 && (
                 <section className="card">
                   <h2>How the recommendation was reached</h2>
-                  <ol style={{ margin: "10px 0 0", paddingLeft: 20, display: "grid", gap: 6 }}>{res.reason.map((r: string, i: number) => <li key={i}>{r}</li>)}</ol>
+                  <ol style={{ margin: "10px 0 0", paddingLeft: 20, display: "grid", gap: 6 }}>{(res.reason || []).map((r: string, i: number) => <li key={i}>{r}</li>)}</ol>
                   <p className="small dim" style={{ margin: "10px 0 0" }}>The recommendation is a fixed rule over the scores below, not the model&apos;s opinion. You make the decision.</p>
                 </section>
               )}
@@ -165,7 +165,7 @@ export default function Review() {
                 <div className="card stack">
                   <h3>What if your priorities were different?</h3>
                   <p className="small" style={{ margin: 0 }}>Re-decides from the same verified scores. No model involved, so you see exactly how sensitive this outcome is to your weights.</p>
-                  {res.criteria.map((c: any) => {
+                  {(res.criteria || []).map((c: any) => {
                     const w = weights[c.criterion_id] ?? { weight: c.weight, must_have: c.must_have };
                     return (
                       <div key={c.criterion_id} className="row">
@@ -194,7 +194,7 @@ export default function Review() {
                     <table>
                       <thead><tr><th>Variant</th><th>Expected</th><th>Score change</th><th></th></tr></thead>
                       <tbody>
-                        {Object.entries(res.fairness.variants).map(([k, v]: any) => {
+                        {Object.entries(res.fairness.variants || {}).map(([k, v]: any) => {
                           const vals = Object.values(v.deltas).filter((x) => x !== null) as number[];
                           return (
                             <tr key={k}>
@@ -219,7 +219,7 @@ export default function Review() {
             <div className="card">
               <div className="row between"><h3>Transcript</h3><span className="small dim">grey notes show why Maya asked what she asked</span></div>
               <div className="scroll" style={{ marginTop: 10 }}>
-                {d.turns.map((t: any) => (
+                {(d.turns || []).map((t: any) => (
                   <div key={t.id} id={`t-${t.id}`} className={focus === t.id ? "hl" : ""} style={{ padding: "10px 8px", borderBottom: "1px solid var(--line)" }}>
                     <div className="row small" style={{ gap: 8 }}>
                       <span className="mono dim">{fmtTime(t.started_s)}</span>
@@ -240,7 +240,7 @@ export default function Review() {
             <div className="stack">
               {s.proctoring && s.proctoring.mode !== "off" && (
                 <div className="card">
-                  <ProctorStrip p={s.proctoring} length={Math.max(0, ...d.turns.map((t: any) => (t.started_s || 0) + (t.duration_s || 0)))}
+                  <ProctorStrip p={s.proctoring} length={Math.max(0, ...(d.turns || []).map((t: any) => (t.started_s || 0) + (t.duration_s || 0)))}
                     onPick={(at) => { const t = [...d.turns].reverse().find((x: any) => (x.started_s || 0) <= at) || d.turns[0]; if (t) jump(t.id); }} />
                 </div>
               )}
@@ -270,7 +270,7 @@ export default function Review() {
               <div className="card stack" id="decide" style={{ scrollMarginTop: 80 }}>
                 {s.candidate_questions?.length > 0 && (<>
                   <h3>The candidate asked</h3>
-                  {s.candidate_questions.map((q: any, i: number) => (
+                  {(s.candidate_questions || []).map((q: any, i: number) => (
                     <div key={i} className="small" style={{ padding: "4px 0" }}>“{q.q}” <span className={q.answered ? "dim" : ""} style={q.answered ? {} : { color: "var(--amber)" }}>· {q.answered ? `answered from your role facts: ${q.answer}` : "needs your answer"}</span></div>
                   ))}
                   <div className="hr" />

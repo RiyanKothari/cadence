@@ -9,8 +9,8 @@ const COLOR: Record<string, string> = {
 
 export default function ProctorStrip({ p, length, onPick }: { p: any; length: number; onPick: (at: number) => void }) {
   if (!p || p.mode === "off") return null;
-  const total = Math.max(length, ...p.events.map((e: any) => (e.at_s || 0) + (e.ms || 0) / 1000), 60);
-  const kinds = Array.from(new Set(p.events.map((e: any) => e.kind))) as string[];
+  const total = Math.max(length, ...(p.events || []).map((e: any) => (e.at_s || 0) + (e.ms || 0) / 1000), 60);
+  const kinds = Array.from(new Set((p.events || []).map((e: any) => e.kind))) as string[];
   return (
     <div className="stack" style={{ gap: 8 }}>
       <div className="row between wrapflex">
@@ -25,8 +25,8 @@ export default function ProctorStrip({ p, length, onPick }: { p: any; length: nu
         </div>
       )}
       <div style={{ position: "relative", height: 26, background: "var(--paper2, #EDE7DC)", borderRadius: 6 }} role="img"
-           aria-label={`${p.events.length} proctoring events across the interview`}>
-        {p.events.map((e: any, i: number) => (
+           aria-label={`${(p.events || []).length} proctoring events across the interview`}>
+        {(p.events || []).map((e: any, i: number) => (
           <button key={i} title={`${e.label} at ${Math.floor(e.at_s / 60)}:${String(Math.floor(e.at_s % 60)).padStart(2, "0")}${e.ms ? `, ${Math.round(e.ms / 1000)} s` : ""}`}
             onClick={() => onPick(e.at_s)} aria-label={e.label}
             style={{ position: "absolute", top: 3, height: 20, border: 0, padding: 0, cursor: "pointer", borderRadius: 3, opacity: 0.85,
