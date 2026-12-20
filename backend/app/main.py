@@ -117,6 +117,19 @@ class CriterionIn(BaseModel):
     weight: int = 3
     must_have: bool = False
 
+    @field_validator("weight", mode="before")
+    @classmethod
+    def _w(cls, v):                       # a blank or typed-in weight is not a reason to refuse the whole role
+        try:
+            return min(5, max(1, round(float(v))))
+        except (TypeError, ValueError):
+            return 3
+
+    @field_validator("name", "description", mode="before")
+    @classmethod
+    def _cut(cls, v):
+        return str(v or "")[:2000]
+
 
 class InterviewIn(BaseModel):
     title: str = Field(min_length=2, max_length=200)
@@ -130,6 +143,19 @@ class InterviewIn(BaseModel):
     company: str = Field(default="", max_length=120)
     posted: bool = False                          # list it on the candidate job board
     proctoring: str = Field(default="camera", pattern="^(camera|basic|off)$")
+
+    @field_validator("duration_min", mode="before")
+    @classmethod
+    def _dur(cls, v):                     # 3 or 60 minutes becomes the nearest length we run, not an error
+        try:
+            return min(45, max(5, round(float(v))))
+        except (TypeError, ValueError):
+            return 15
+
+    @field_validator("job_description", "role_facts", "company", mode="before")
+    @classmethod
+    def _long(cls, v, info):
+        return str(v or "")[:{"job_description": 20000, "role_facts": 6000, "company": 120}[info.field_name]]
 
 
 class SuggestIn(BaseModel):

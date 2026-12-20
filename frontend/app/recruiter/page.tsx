@@ -42,7 +42,7 @@ function Create({ onDone }: { onDone: (id: string) => void }) {
     try {
       const iv = await api("/api/interviews", { method: "POST", admin: true, body: JSON.stringify({ title, job_description: jd, language: lang, duration_min: dur, criteria: crit, role_facts: facts, resume_mode: resumeMode, languages: anyLang ? [lang, ...offered.filter((c) => c !== lang)] : [lang], company, posted, proctoring }) });
       onDone(iv.id);
-    } catch { setErr("Could not create the interview."); setBusy(""); }
+    } catch (e: any) { setErr(`Could not create the interview: ${e?.message || "the server refused it"}.`); setBusy(""); }
   }
   const set = (i: number, k: keyof Crit, v: any) => setCrit(crit.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
 

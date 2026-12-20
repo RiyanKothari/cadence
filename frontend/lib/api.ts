@@ -22,7 +22,7 @@ export async function api<T = any>(path: string, init: RequestInit & { admin?: b
     const text = await r.text();
     let detail = text;
     try { detail = JSON.parse(text).detail || text; } catch {}
-    if (Array.isArray(detail)) detail = String(detail[0]?.msg || "").replace(/^Value error, /, "") || r.statusText;   // a validation error
+    if (Array.isArray(detail)) detail = String((detail[0]?.loc ? detail[0].loc.slice(1).join(" ") + ": " : "") + (detail[0]?.msg || "")).replace(/^Value error, /, "") || r.statusText;   // a validation error
     throw Object.assign(new Error(typeof detail === "string" ? detail : r.statusText), { status: r.status });
   }
   return r.json();
