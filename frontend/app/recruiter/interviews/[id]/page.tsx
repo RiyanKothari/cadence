@@ -20,7 +20,7 @@ export default function InterviewPage() {
   async function replan() {
     setReplanning(true);
     setReplanErr("");
-    try { setIv(await api(`/api/interviews/${id}/replan`, { method: "POST", admin: true })); setEdit({}); }
+    try { await api(`/api/interviews/${id}/replan`, { method: "POST", admin: true }); await load(); setEdit({}); }
     catch (e: any) { setReplanErr(e?.message || "Couldn't rewrite the plan."); }
     setReplanning(false);
   }
@@ -28,7 +28,7 @@ export default function InterviewPage() {
   if (!iv) return <><Nav /><Gate><div className="wrap page-head"><p>Loading the interview…</p></div></Gate></>;
   const link = typeof window !== "undefined" ? `${location.origin}/i/${iv.slug}` : "";
   const cmap = Object.fromEntries(iv.criteria.map((c: any) => [c.id, c]));
-  const scored = [...iv.sessions].filter((x: any) => x.recommendation).sort((a: any, b: any) => (b.overall ?? -1) - (a.overall ?? -1));
+  const scored = [...(iv.sessions || [])].filter((x: any) => x.recommendation).sort((a: any, b: any) => (b.overall ?? -1) - (a.overall ?? -1));
   async function togglePosted() {
     await api(`/api/interviews/${id}`, { method: "PATCH", admin: true, body: JSON.stringify({ posted: !iv.posted }) });
     load();
@@ -86,7 +86,7 @@ export default function InterviewPage() {
               <table style={{ marginTop: 10 }}>
                 <thead><tr><th>Name</th><th>Status</th><th className="num">Time</th><th>AI recommendation</th><th>Your decision</th></tr></thead>
                 <tbody>
-                  {iv.sessions.map((s: any) => (
+                  {(iv.sessions || []).map((s: any) => (
                     <tr key={s.id} className="click" onClick={() => router.push(`/recruiter/sessions/${s.id}`)}>
                       <td>{s.name}{s.flags?.length ? <span className="pill bad" style={{ marginLeft: 8 }}>integrity flag</span> : null}</td>
                       <td>{s.live ? <span className="pill live"><span className="dot pulse" />live now</span> : <span className="muted">{s.status}</span>}</td>
