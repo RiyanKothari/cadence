@@ -392,5 +392,10 @@ def speakable(text: str, lang: str = "en-IN") -> str:
     s = re.sub(r"\b(\d+)x\b", r"\1 times", s)
     s = s.replace("&", " and ").replace("e.g.", "for example").replace("i.e.", "that is")
     s = re.sub(r"https?://\S+", "a link", s)
+    # Hums and hesitations ("Hmm,", "Mm-hm.", "Um,") come out of TTS as "m m a" or "em": drop them, keep the words.
+    before = s
+    s = re.sub(r"(?i)(^|(?<=[.?!,;]\s))(h?m{1,3}(-?h?m+)?|mhm|uh+m*|um+|erm|ah+)[\s,.!…-]*(?=\S|$)", "", s)
     s = re.sub(r"\s+", " ", s).strip()
+    if s != re.sub(r"\s+", " ", before).strip():
+        s = re.sub(r"(^|[.?!]\s)([a-z])", lambda m: m.group(1) + m.group(2).upper(), s)   # "um, so what..." -> "So what..."
     return s

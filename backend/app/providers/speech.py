@@ -17,7 +17,7 @@ VOICES = {"en-IN": "Kalpana", "hi-IN": "Shivani"}   # Maya's voice
 TTS_LANG = {"en-IN": "en-IN", "hi-IN": "hi-IN"}
 
 
-FILLERS_TEXT = {"en-IN": ["Mm-hm.", "Okay.", "I see."], "hi-IN": ["जी।", "अच्छा।", "ठीक है।"]}
+FILLERS_TEXT = {"en-IN": ["Okay.", "Right.", "I see."], "hi-IN": ["अच्छा।", "ठीक है।"]}   # whole words: a hum like "Mm-hm" comes out of TTS as "m m a"
 
 from ..agent.langs import LANGS as _L  # noqa: E402
 for _c, _v in _L.items():           # every Timbre v3 voice speaks all ten of Gnani's languages
