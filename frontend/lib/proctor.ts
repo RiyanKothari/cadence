@@ -7,6 +7,7 @@
 // Every event is a note for a person with an innocent reading; nothing here changes a score.
 
 type Ev = { kind: string; ms?: number; count?: number; pct?: number; detail?: string };
+const PHONE_WARN = "A phone is in view. Please put it away for the rest of the interview.";
 export type ProctorView = { ready: boolean; face: "ok" | "none" | "many" | "loading" | "off"; looking: boolean; warn: string; err: string; calibrated: boolean };
 
 const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm";
@@ -81,7 +82,7 @@ export class Proctor {
       ObjectDetector.createFromOptions(files, {
         baseOptions: { modelAssetPath: OBJ_MODEL, delegate: "GPU" }, runningMode: "VIDEO", scoreThreshold: 0.35, maxResults: 6,
         categoryAllowlist: ["cell phone", "person", "laptop", "tv", "book"],
-      }).then((d) => { this.obj = d; this.objTimer = setInterval(() => this.objects(), 1000); }).catch(() => {});
+      }).then((d) => { this.obj = d; this.objTimer = setInterval(() => this.objects(), 700); }).catch(() => {});
     } catch {
       // The checks could not load (old browser, blocked network): the interview goes on and the reviewer is told.
       this.emit({ kind: "camera_checks_unavailable" });
@@ -163,8 +164,11 @@ export class Proctor {
     const cats = (r.detections || []).map((d: any) => d.categories?.[0]).filter(Boolean);
     const has = (n: string, s = 0.5) => cats.some((c: any) => c.categoryName === n && c.score >= s);
     // two sightings in a row before anything is noted: one frame is not evidence
-    this.phoneHits = has("cell phone", 0.4) ? this.phoneHits + 1 : 0;
-    if (this.phoneHits === 2) this.emit({ kind: "phone_seen" });
+    // A phone is noted the moment it is seen, and the candidate is asked to put it away; the warning clears once it is gone.
+    const phone = has("cell phone", 0.4);
+    this.phoneHits = phone ? this.phoneHits + 1 : 0;
+    if (this.phoneHits === 1) { this.emit({ kind: "phone_seen" }); this.set({ warn: PHONE_WARN }); }
+    else if (!phone && this.view.warn === PHONE_WARN) this.set({ warn: "" });
     this.screenHits = has("laptop", 0.55) || has("tv", 0.55) ? this.screenHits + 1 : 0;
     if (this.screenHits === 2) this.emit({ kind: "screen_in_view" });
     this.personHits = cats.filter((c: any) => c.categoryName === "person" && c.score >= 0.55).length > 1 ? this.personHits + 1 : 0;
