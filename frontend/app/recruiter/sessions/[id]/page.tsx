@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Nav from "@/components/Nav";
 import Safe from "@/components/Safe";
+// Model output can arrive as a number, a string or an object; React can only print the first two.
+const txt = (v: any): string => v == null ? "" : typeof v === "object" ? (v.label ?? v.value ?? v.level ?? JSON.stringify(v)) + "" : String(v);
 import Gate from "@/components/Gate";
 import ClaimMap from "@/components/ClaimMap";
 import Tape, { Pin, Seg, TapeKey } from "@/components/Tape";
@@ -80,13 +82,14 @@ export default function Review() {
     <>
       <Nav />
       <Gate>
+        <Safe name="results page">
         <main className="wrap stack" style={{ paddingBottom: 56 }}>
           <div className="row between wrapflex page-head" style={{ alignItems: "flex-start" }}>
             <div>
-              <h1 style={{ fontSize: 38 }}>{s.name}</h1>
+              <h1 style={{ fontSize: 38 }}>{txt(s.name)}</h1>
               <div className="row small muted wrapflex" style={{ marginTop: 6 }}>
-                <span>{d.interview.title}</span>·<span>{new Date(s.created_at).toLocaleDateString()}</span>·
-                <span>{fmtTime(q.interview_s)} of {fmtTime(q.budget_s)}{q.extra_time ? " (extra time, at the candidate's request)" : ""}</span>·<span>{q.topics_covered}/{q.topics_total} topics</span>
+                <span>{txt(d.interview?.title)}</span>·<span>{new Date(s.created_at).toLocaleDateString()}</span>·
+                <span>{fmtTime(q?.interview_s)} of {fmtTime(q?.budget_s)}{q?.extra_time ? " (extra time, at the candidate's request)" : ""}</span>·<span>{txt(q?.topics_covered)}/{txt(q?.topics_total)} topics</span>
                 {s.consent_at && <>·<span title={`consent text ${s.consent_version}`}>consented {new Date(s.consent_at).toLocaleTimeString()}</span></>}
                 {s.flags?.length > 0 && <span className="pill bad">integrity flag: tried to instruct the interviewer</span>}
               </div>
@@ -95,10 +98,10 @@ export default function Review() {
               <div className="card" style={{ minWidth: 300 }}>
                 <div className="label">AI recommendation, for you to decide on</div>
                 <div className="row" style={{ marginTop: 8 }}>
-                  <span className={`pill ${res.recommendation}`} style={{ fontSize: 15, padding: "6px 14px" }}>{REC_TEXT[res.recommendation]}</span>
-                  <span className="kpi">{res.overall ?? "–"}<small>/ 4</small></span>
+                  <span className={`pill ${res.recommendation}`} style={{ fontSize: 15, padding: "6px 14px" }}>{REC_TEXT[String(res.recommendation)] || txt(res.recommendation)}</span>
+                  <span className="kpi">{txt(res.overall ?? "–")}<small>/ 4</small></span>
                 </div>
-                <div className="small muted" style={{ marginTop: 8 }}>confidence <b>{res.confidence}</b> · {res.samples} independent evaluations</div>
+                <div className="small muted" style={{ marginTop: 8 }}>confidence <b>{txt(res.confidence)}</b> · {txt(res.samples)} independent evaluations</div>
                 <div className="small" style={{ marginTop: 8 }}>Your decision: {ev?.decision ? <span className={`pill ${ev.decision}`}>{DEC_TEXT[ev.decision] || ev.decision}</span> : <b style={{ color: "var(--warn)" }}>not made yet</b>}</div>
                 <div className="row no-print" style={{ marginTop: 12 }}>
                   <a className="btn sm primary" href="#decide">{ev?.decision ? "Change decision" : "Decide"}</a>
@@ -324,6 +327,7 @@ export default function Review() {
           </div>
           </Safe>
         </main>
+        </Safe>
       </Gate>
     </>
   );
