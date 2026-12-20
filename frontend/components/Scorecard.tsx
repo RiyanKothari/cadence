@@ -51,7 +51,7 @@ export default function Scorecard({ res, criteria, audio, jump }: { res: any; cr
                 <td className="num">{c.weight}</td>
                 <td className="num"><b style={{ fontSize: 17 }}>{c.score ?? "–"}</b><span className="dim"> / 4</span></td>
                 <td>{c.score ? LEVEL[c.score] : c.status === "not_reached" ? "Not reached (time)" : "Not enough evidence"}</td>
-                <td className="small muted">{c.evidence.length ? `${c.evidence.length} verified quote${c.evidence.length > 1 ? "s" : ""}` : "no quote"} · {c.confidence} confidence</td>
+                <td className="small muted">{c.evidence?.length ? `${c.evidence.length} verified quote${c.evidence.length > 1 ? "s" : ""}` : "no quote"} · {c.confidence} confidence</td>
               </tr>,
               isOpen && (
                 <tr key={c.criterion_id + "-d"}>
@@ -72,7 +72,7 @@ export default function Scorecard({ res, criteria, audio, jump }: { res: any; cr
                         {c.evidence.length > 0 && (
                           <div>
                             <div className="label">In the candidate&apos;s words</div>
-                            {c.evidence.map((e: any, i: number) => (
+                            {(c.evidence || []).map((e: any, i: number) => (
                               <div key={i} className="quote">
                                 &ldquo;{e.quote}&rdquo;
                                 <div className="meta no-print">

@@ -4,6 +4,7 @@ import ProctorStrip from "@/components/ProctorStrip";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Nav from "@/components/Nav";
+import Safe from "@/components/Safe";
 import Gate from "@/components/Gate";
 import ClaimMap from "@/components/ClaimMap";
 import Tape, { Pin, Seg, TapeKey } from "@/components/Tape";
@@ -112,11 +113,14 @@ export default function Review() {
           {s.status === "withdrawn" && <div className="notice">The candidate withdrew consent. Their recording, transcript and evaluation were deleted, as the consent they gave promised.</div>}
           {!res && s.status !== "withdrawn" && <div className="notice">{ev?.status === "failed" ? "Evaluation failed; it will be retried automatically." : "Evaluating… every score is being checked against the candidate's own words."}</div>}
 
+          <Safe name="resume">
           {s.resume_profile && <ResumePanel p={s.resume_profile} tailored={s.tailored} plan={d.interview.plan} criteria={d.interview.criteria} />}
+          </Safe>
 
+          <Safe name="timeline">
           {d.turns.length > 0 && (() => {
             const segs: Seg[] = d.turns.filter((t: any) => t.duration_s > 0).map((t: any) => ({ who: t.role === "ai" ? "ai" : "candidate", start: t.started_s, dur: t.duration_s, id: t.id, cut: t.interrupted }));
-            const pins: Pin[] = (res?.criteria || []).flatMap((c: any) => c.evidence.slice(0, 1).map((e: any) => ({ at: e.start_s, label: `${c.name}: ${c.score ?? "–"}/4`, turnId: e.turn_id, tone: c.score >= 3 ? "good" : c.score === 2 ? "warn" : "bad" })));
+            const pins: Pin[] = (res?.criteria || []).flatMap((c: any) => (c.evidence || []).slice(0, 1).map((e: any) => ({ at: e.start_s, label: `${c.name}: ${c.score ?? "–"}/4`, turnId: e.turn_id, tone: c.score >= 3 ? "good" : c.score === 2 ? "warn" : "bad" })));
             const end = Math.max(q.interview_s || 0, ...segs.map((x) => x.start + x.dur));
             const total = s.status === "live" ? Math.max(q.budget_s || 0, end) : Math.max(end, 1);   // a finished interview fills the strip
             return (
@@ -130,7 +134,9 @@ export default function Review() {
               </section>
             );
           })()}
+          </Safe>
 
+          <Safe name="evaluation">
           {res && (
             <>
               {res.summary && (/not available|offline/i.test(res.summary)
@@ -203,7 +209,9 @@ export default function Review() {
               </div>
             </>
           )}
+          </Safe>
 
+          <Safe name="transcript">
           <div className="split">
             <div className="card">
               <div className="row between"><h3>Transcript</h3><span className="small dim">grey notes show why Maya asked what she asked</span></div>
@@ -314,6 +322,7 @@ export default function Review() {
               )}
             </div>
           </div>
+          </Safe>
         </main>
       </Gate>
     </>
