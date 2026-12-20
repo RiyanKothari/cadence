@@ -7,7 +7,9 @@ chooses) on Gnani Prisma (speech-to-text) and Timbre
 (text-to-speech). She knows when to dig deeper and when to move on, stays inside the time budget, and copes with being talked over,
 dropped connections, refreshes and server redeploys. The hiring team gets an evaluation where every score cites the candidate's own words.
 
-Live: _(set after deploy)_ · Demo video: _(set after recording)_ · Architecture: `/architecture`
+Live: https://cadence-lyart-kappa.vercel.app · API: https://cadence-api-ewrp.onrender.com/api/health · Architecture: https://cadence-lyart-kappa.vercel.app/architecture
+
+> The language model (Gnani Evon) is self-hosted on a temporary tunnel. If `/api/health` shows `llm_ok: false`, interviews still run on the built-in model-free fallback; the free Render instance also takes about a minute to wake.
 
 ## What is different
 
