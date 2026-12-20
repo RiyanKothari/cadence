@@ -240,9 +240,18 @@ def valid_tailored(q: str, project: dict, lang: str | None = None) -> bool:
 
 
 async def tailor(llm: LLM, plan: list[dict], criteria: list[dict], profile: dict, lang: str) -> dict[str, dict]:
-    anchors = choose_anchors(plan, criteria, profile.get("projects") or [])
+    projects = profile.get("projects") or []
+    anchors = choose_anchors(plan, criteria, projects)
     out = {}
     for item in plan:
+        if item.get("intro") and projects and lang == "en-IN":
+            # The introduction stays about the whole person, but names their main project so it is clear Maya read the resume.
+            top = next((p for p in projects if p.get("metrics")), projects[0])
+            if top.get("name"):
+                out[item["id"]] = {"question": f"I saw {top['name']} on your resume, so do include that work. {item['question'].strip()}",
+                                   "original": item["question"],
+                                   "anchor": top["name"], "resume_line": top.get("quote", ""), "method": "template"}
+            continue
         proj = anchors.get(item["id"])
         if not proj:
             continue

@@ -880,7 +880,7 @@ class LiveSession:
         used[action] = used.get(action, 0) + 1
         if self.ai_playing():
             await self.interrupt("client")
-        q = self.st.get("last_question", "")
+        q = one_ask(self.st.get("last_question", ""))   # the words she actually said: a double question is asked as one
         d = Directive(action, q, self.st.get("current") or "", reason=f"candidate pressed '{'Repeat the question' if action == 'repeat' else 'Give me a moment'}'")
         if action == "moment":
             self.nudges_q = 0
